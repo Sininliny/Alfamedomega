@@ -560,6 +560,28 @@ def main():
 main()
 '''
 
+NOTES_TRAIN = r'''
+def main():
+    # GPU: note transcriber for separated tracks (MIX-DESIGN.md §16), then its test-window evaluation.
+    unpack()
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
+    if not roots:
+        raise SystemExit("no sep/shards under /kaggle/input: add the amo-sep-generate outputs")
+    run(["nvidia-smi"])
+    command = [sys.executable, "-m", "training.amo.corpus.mixnotes", "train", "/kaggle/working/run",
+               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--workers", os.cpu_count() or 2, *NOTES_TRAIN_ARGS]
+    print("$", " ".join(map(str, command)), flush=True)
+    code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
+    if code not in (0, 2):
+        raise SystemExit(f"training failed with exit code {{code}}")
+    run([sys.executable, "-m", "training.amo.corpus.mixnotes", "evaluate", "/kaggle/working/run/model.pt",
+         "--corpus", *roots, "--out", "/kaggle/working/transcriber-evaluation.json"], cwd=CODE)
+
+
+main()
+'''
+
 SEP_EVALUATE = r'''
 def main():
     # CPU: separation network on the test windows, then the two-stage pipeline with it (MIX-DESIGN.md §14).
@@ -650,6 +672,8 @@ def main():
     parser.add_argument("--sep-eval-scenes", type=int, default=300)
     parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
     parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--notes-args", default="--epochs 40",
+                        help="mixnotes train arguments for amo-sep-transcribe, as one string")
     parser.add_argument("--sep-transcriber", action="store_true", help="the evaluation also mounts amo-sep-transcribe")
     parser.add_argument("train_args", nargs=argparse.REMAINDER,
                         help="extra arguments for training.amo.corpus.train after --, e.g. -- --epochs 150")
@@ -744,9 +768,9 @@ def main():
             write_kernel(args.out / f"sep-train-{slug[-1]}", slug, "AMO sep train " + slug[-1].upper(),
                          args.user, header + common + f"SEP_TRAIN_ARGS = {sep_train_args!r}\n"
                          + SEP_TRAIN.format(), gpu=True, internet=False, kernel_sources=sep_generated)
-        transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *SEP_TRANSCRIBE_ARGS]
+        transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *shlex.split(args.notes_args)]
         write_kernel(args.out / "sep-transcribe", SEP_TRANSCRIBE_SLUG, "AMO sep transcribe", args.user,
-                     header + common + f"SEP_TRAIN_ARGS = {transcribe_args!r}\n" + SEP_TRAIN.format(),
+                     header + common + f"NOTES_TRAIN_ARGS = {transcribe_args!r}\n" + NOTES_TRAIN.format(),
                      gpu=True, internet=False, kernel_sources=sep_generated)
         write_kernel(args.out / "sep-evaluate", SEP_EVALUATE_SLUG, "AMO sep evaluate", args.user,
                      header + common + f"SEP_EVAL_SCENES = {args.sep_eval_scenes}\n"

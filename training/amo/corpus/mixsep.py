@@ -727,12 +727,23 @@ class Separator:
 
 
 class Transcriber:
-    """Notes of one separated track (a mixsep model trained with --transcriber)."""
+    """Notes of one separated track: a mixnotes model (MIX-DESIGN.md §16) or a mixsep model trained
+    with --transcriber (§14, kept loadable)."""
+
+    def __new__(cls, path, device="cpu"):
+        import torch
+        package = torch.load(path, map_location="cpu", weights_only=False)
+        if str(package.get("schema", "")).startswith("amo.transcriber"):
+            from training.amo.corpus import mixnotes
+            return mixnotes.Transcriber(package, device)
+        self = super().__new__(cls)
+        self.package = package
+        return self
 
     def __init__(self, path, device="cpu"):
         import torch
         self.torch = torch
-        package = torch.load(path, map_location="cpu", weights_only=False)
+        package = self.package
         self.model = build_model(package["config"]).to(device)
         self.model.load_state_dict(package["model"])
         self.model.eval()
