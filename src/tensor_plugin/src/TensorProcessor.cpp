@@ -852,6 +852,8 @@ bool Processor::loadJSONImpl(const juce::String& text, juce::String& error, bool
         proposed->dryHistory.resize(static_cast<size_t>(latency));
         const auto defaults = proposed->execution->highestDefaults();
         const auto report = proposed->execution->inspection();
+        const auto answersWaves = proposed->execution->readsWaveFeatures();
+        const auto answersPreferences = proposed->execution->readsPreferences();
         auto layout = proposed->execution->layout();
         auto* publication = proposed.get();
         owned_.push_back(std::move(proposed));
@@ -865,6 +867,8 @@ bool Processor::loadJSONImpl(const juce::String& text, juce::String& error, bool
             for (size_t i = 0; i < std::min(size_t{8}, defaults.size()); ++i)
                 setParameterValue("x" + juce::String(static_cast<int>(i)), defaults[i]);
         tailSeconds_.store(newTail);
+        wavesReach.store(answersWaves);
+        preferencesReach.store(answersPreferences);
         setLatencySamples(latency);
         programRevision.fetch_add(1);
         error.clear();
