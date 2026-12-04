@@ -548,14 +548,15 @@ public:
             g.drawText(juce::String(static_cast<int>(db)), juce::Rectangle<float>(screen.getX() + 2, y(db) - 6, 24, 12),
                        juce::Justification::centredRight);
         }
-        for (const auto& [hz, label] : std::initializer_list<std::pair<float, const char*>>{
-                 {50.0f, "50"}, {100.0f, "100"}, {200.0f, "200"}, {500.0f, "500"}, {1000.0f, "1k"}, {2000.0f, "2k"},
-                 {5000.0f, "5k"}, {10000.0f, "10k"}})
+        for (const auto& [hz, label] : std::initializer_list<std::pair<int, const char*>>{
+                 {50, "50"}, {100, "100"}, {200, "200"}, {500, "500"}, {1000, "1k"}, {2000, "2k"},
+                 {5000, "5k"}, {10000, "10k"}})
         {
+            const auto lineX = x(static_cast<float>(hz));
             g.setColour(alfa::ui::visuals::gridColour(t));
-            g.drawVerticalLine(static_cast<int>(x(hz)), plot.getY(), plot.getBottom());
+            g.drawVerticalLine(static_cast<int>(lineX), plot.getY(), plot.getBottom());
             g.setColour(t.text2.withAlpha(0.7f));
-            g.drawText(label, juce::Rectangle<float>(x(hz) - 16, plot.getBottom() + 3, 32, 11),
+            g.drawText(label, juce::Rectangle<float>(lineX - 16, plot.getBottom() + 3, 32, 11),
                        juce::Justification::centred);
         }
         std::vector<juce::Point<float>> now, next;
