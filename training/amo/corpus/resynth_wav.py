@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from training.amo.corpus import prepare, resynth  # noqa: E402
+from training.amo.corpus import pitchnorm, prepare, resynth  # noqa: E402
 from training.amo.corpus.train import (  # noqa: E402
     HEADS, MODEL_SCHEMA, VALUE_TENSORS, Standardizer, TargetStats, build_model)
 
@@ -113,19 +113,16 @@ def read_wav(path):
 
 
 def resample(audio, rate, target=SAMPLE_RATE):
-    if rate == target:
-        return audio
-    if rate > target:  # crude anti-alias: moving average over the decimation ratio
-        k = max(1, int(round(rate / target)))
-        kernel = np.ones(k) / k
-        audio = np.column_stack([np.convolve(c, kernel, "same") for c in audio.T])
-    t_old = np.arange(len(audio)) / rate
-    t_new = np.arange(int(len(audio) * target / rate)) / target
-    return np.column_stack([np.interp(t_new, t_old, c) for c in audio.T])
+    return pitchnorm.resample(audio, rate, target)
 
 
-def estimate_pitch(audio, sr):
-    """MIDI note (float) of the first loud half second by autocorrelation, or None."""
+def estimate_pitch(audio, sr, ceiling_hz=2100.0):
+    """MIDI note (float) of the first loud half second by autocorrelation, or None.
+
+    Run it at the file's own rate: the lag is refined by parabolic interpolation, which
+    high notes (a few samples per period) need. 25 Hz floor (sub basses sit at C1,
+    32.7 Hz), ``ceiling_hz`` top (2100 Hz is about C7).
+    """
     mono = audio.mean(1)
     start = int(np.argmax(np.abs(mono) > 0.1 * np.abs(mono).max()))
     segment = mono[start + int(0.03 * sr): start + int(0.5 * sr)]
@@ -134,7 +131,7 @@ def estimate_pitch(audio, sr):
     segment = segment - segment.mean()
     spectrum = np.fft.rfft(segment * np.hanning(len(segment)), n=2 * len(segment))
     corr = np.fft.irfft(np.abs(spectrum) ** 2)[:len(segment)]
-    low, high = int(sr / 1000), int(sr / 25)   # 25 Hz floor: sub basses sit at C1 (32.7 Hz)
+    low, high = max(2, int(sr / ceiling_hz)), int(sr / 25)
     if high >= len(corr) or corr[0] <= 0:
         return None
     window = corr[low:high]
@@ -148,7 +145,10 @@ def estimate_pitch(audio, sr):
         return None
     # Peaks at whole multiples of the period are nearly as tall as the first one, so the
     # highest peak often lands on a subharmonic. Take the earliest strong one.
-    lag = low + int(peaks[window[peaks] >= 0.85 * best][0])
+    i = int(peaks[window[peaks] >= 0.85 * best][0])
+    a, b, c = window[i - 1], window[i], window[i + 1]
+    bend = a - 2 * b + c
+    lag = low + i + (0.5 * (a - c) / bend if bend < 0 else 0.0)
     return 69 + 12 * np.log2(sr / lag / 440)
 
 
@@ -238,50 +238,92 @@ def run_demo(encoder, out, count, seed):
     return results
 
 
-def guess_wav(encoder, path, note_arg="auto", velocity=0.7, exclude=()):
-    """Guess one WAV: returns construction, original, resynth audio and an info dict."""
-    audio, rate = read_wav(path)
-    audio = resample(audio, rate)
-    threshold = 0.01 * np.abs(audio).max()
-    loud = np.flatnonzero(np.abs(audio).max(1) > threshold)
+def fit_frames(audio):
+    """Pad or crop to the training clip length range."""
+    frames = int(np.clip(len(audio), MIN_SECONDS * SAMPLE_RATE, MAX_SECONDS * SAMPLE_RATE))
+    return np.pad(audio, ((0, max(0, frames - len(audio))), (0, 0)))[:frames]
+
+
+def guess_wav(encoder, path, note_arg="auto", velocity=0.7, exclude=(), normalize="nearest"):
+    """Guess one WAV: returns construction, original, resynth audio and an info dict.
+
+    ``normalize`` (pitchnorm.parse_mode): the note is moved by varispeed into the trained
+    register before the encoder hears it, and the guessed construction is mapped back to
+    the original register (PITCH-NORMALIZATION.md).
+    """
+    raw, rate = read_wav(path)
+    threshold = 0.01 * np.abs(raw).max()
+    loud = np.flatnonzero(np.abs(raw).max(1) > threshold)
     if loud.size == 0:
         raise ValueError("the file is silent")
-    audio = audio[max(0, loud[0] - int(0.005 * SAMPLE_RATE)):]
-    frames = int(np.clip(len(audio), MIN_SECONDS * SAMPLE_RATE, MAX_SECONDS * SAMPLE_RATE))
-    audio = np.pad(audio, ((0, max(0, frames - len(audio))), (0, 0)))[:frames]
+    raw = raw[max(0, loud[0] - int(0.005 * rate)):]
     warnings = []
+    pitch = None
     if note_arg == "auto":
-        pitch = estimate_pitch(audio, SAMPLE_RATE)
+        pitch = estimate_pitch(raw, rate)
         if pitch is None:
-            pitch = 57.0
-            warnings.append("no clear pitch found; assumed A3 (57). Pass --note to set it.")
+            warnings.append("no clear pitch found; assumed A3 (57) and no pitch normalisation. Pass --note to set it.")
     else:
         pitch = float(note_arg)
-    note = int(round(pitch))
-    cents = float(np.clip((pitch - note) * 100, -12, 12))
-    if not NOTE_RANGE[0] <= note <= NOTE_RANGE[1]:
-        warnings.append(f"note {note} is outside the trained range {NOTE_RANGE}; expect a weaker guess")
-    note_off = float(np.clip(estimate_note_off(audio, SAMPLE_RATE), 0.32, 0.62))
-    perf = performance(note, cents, velocity, note_off, frames)
+    note = int(round(pitch)) if pitch is not None else 57
+    cents = float(np.clip((pitch - note) * 100, -12, 12)) if pitch is not None else 0.0
+    # Analysis note: a whole trained note, so the encoder hears exactly zero detune there.
+    shift = 0.0
+    if pitch is not None and pitchnorm.parse_mode(normalize)[0] != "off":
+        shift = note + pitchnorm.choose_shift(note, normalize) - pitch
+        if abs(shift) < 1e-9:
+            shift = 0.0
+    original = fit_frames(pitchnorm.resample(raw[:int((MAX_SECONDS + 0.05) * rate)], rate, SAMPLE_RATE))
+    perf = performance(note, cents, velocity, float(np.clip(estimate_note_off(original, SAMPLE_RATE), 0.32, 0.62)),
+                       len(original))
+    if shift:
+        r = 2.0 ** (shift / 12)
+        analysis = fit_frames(pitchnorm.varispeed(raw[:int((MAX_SECONDS * r + 0.05) * rate)], rate, shift,
+                                                  SAMPLE_RATE))
+        analysis_perf = performance(int(round(pitch + shift)), 0.0, velocity,
+                                    float(np.clip(estimate_note_off(analysis, SAMPLE_RATE), 0.32, 0.62)),
+                                    len(analysis))
+    else:
+        analysis, analysis_perf = original, perf
+    if not NOTE_RANGE[0] <= analysis_perf["midi_note"] <= NOTE_RANGE[1]:
+        warnings.append(f"note {analysis_perf['midi_note']} is outside the trained range {NOTE_RANGE}; "
+                        "expect a weaker guess")
+    if abs(shift) > 24:
+        warnings.append(f"analysed {shift:+.1f} semitones away from the recording; "
+                        + ("high partials above the analysis Nyquist are lost" if shift > 0
+                           else "only the first {:.2f} s of the recording were heard".format(MAX_SECONDS * 2 ** (shift / 12))))
     # Level is a model input (log RMS, last output feature): bring the file to the training median,
     # since a user's sample level says nothing about the construction.
-    rms = float(np.sqrt(np.mean(audio ** 2)))
-    if rms > 1e-9:
-        audio = audio * min(np.exp(encoder.typical_log_rms) / rms, 0.9 / float(np.abs(audio).max()))
-    x, conditions, decoded = model_input(audio, perf)
+    def level(audio):
+        rms = float(np.sqrt(np.mean(audio ** 2)))
+        if rms <= 1e-9:
+            return audio
+        return audio * min(np.exp(encoder.typical_log_rms) / rms, 0.9 / float(np.abs(audio).max()))
+    x, conditions, _ = model_input(level(analysis), analysis_perf)
+    _, _, decoded = model_input(level(original), perf)
     guessed, values, probabilities = encoder.guess(x, conditions, exclude=exclude)
     construction = resynth.assemble(guessed, values)
+    normalization = {"mode": str(normalize), "detected_note": None if pitch is None else round(float(pitch), 2),
+                     "shift_semitones": round(float(shift), 3), "analysis_note": analysis_perf["midi_note"]}
+    if shift:
+        # Plugin hosts run at 44.1 kHz or more; keep Hz coordinates under that Nyquist margin.
+        construction, mapped = pitchnorm.scale_construction(construction, 2.0 ** (-shift / 12), max_hz=0.45 * 44100)
+        normalization.update({k: v for k, v in mapped.items() if v and k != "factor"})
     rendered = resynth.render(construction, perf)
+    if rendered is None and shift:
+        # The preview runs at 24 kHz; a mapped-back cutoff may sit above its Nyquist.
+        preview, _ = pitchnorm.scale_construction(construction, 1.0, max_hz=0.45 * SAMPLE_RATE)
+        rendered = resynth.render(preview, perf)
     info = {"input": str(path), **describe(encoder, guessed, probabilities, decoded, rendered),
-            "assumed_performance": perf, "warnings": warnings}
+            "assumed_performance": perf, "pitch_normalization": normalization, "warnings": warnings}
     return {"construction": construction, "original": decoded, "resynth": rendered, "info": info}
 
 
-def run_wav(encoder, out, paths, note_arg, velocity):
+def run_wav(encoder, out, paths, note_arg, velocity, normalize="nearest"):
     results = []
     for path in paths:
         try:
-            guess = guess_wav(encoder, path, note_arg, velocity)
+            guess = guess_wav(encoder, path, note_arg, velocity, normalize=normalize)
         except ValueError as error:
             print(f"skip {path}: {error}")
             continue
@@ -314,6 +356,8 @@ def main(argv=None):
     wav.add_argument("inputs", nargs="+", type=Path)
     wav.add_argument("--note", default="auto", help="MIDI note of the sound (60 = C4), or auto")
     wav.add_argument("--velocity", type=float, default=0.7)
+    wav.add_argument("--pitch-normalize", default="nearest",
+                     help="nearest (move the note to the nearest trained note), fixed:N, or off")
     parser.add_argument("--threads", type=int, default=2, help="CPU threads for torch (fewer = quieter)")
     args = parser.parse_args(argv)
     import torch
@@ -323,7 +367,7 @@ def main(argv=None):
     if args.mode == "demo":
         results = run_demo(encoder, args.out, args.count, args.seed)
     else:
-        results = run_wav(encoder, args.out, args.inputs, args.note, args.velocity)
+        results = run_wav(encoder, args.out, args.inputs, args.note, args.velocity, args.pitch_normalize)
     (args.out / "summary.json").write_text(json.dumps(results, indent=2, ensure_ascii=False))
     print(f"results in {args.out}")
 
