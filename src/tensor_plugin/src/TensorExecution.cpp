@@ -104,7 +104,7 @@ class Execution final : public TensorExecution
     // compiler model reads the wave_feature input. Empty when the sound carries none.
     std::vector<Scalar> waveMatrix_;
     std::array<Scalar, 8> wave_{};
-    bool modelReadsWave_ = false;
+    bool modelReadsWave_ = false, modelReadsPreference_ = false;
     std::vector<Mix> mix_;
     std::unique_ptr<TensorModelT<Scalar>> model_;
     juce::String modelIdentity_;
@@ -231,6 +231,8 @@ public:
             {
                 if (model.at("input_widths").at("wave_feature").get<uint64_t>() > 0)
                     modelReadsWave_ = true;
+                if (model.at("input_widths").at("user_preference").get<uint64_t>() > 0)
+                    modelReadsPreference_ = true;
                 const std::array<const char*, 7> names{"audio",  "midi",    "gesture",     "user_preference",
                                                        "latent", "context", "wave_feature"};
                 // A model reads fixed MIDI coordinates, so it needs rows that keep their slot:
@@ -686,6 +688,8 @@ public:
         return result;
     }
     std::string inspection() const override { return report_; }
+    bool readsWaveFeatures() const noexcept override { return modelReadsWave_ || !waveMatrix_.empty(); }
+    bool readsPreferences() const noexcept override { return modelReadsPreference_; }
     ScalarType scalarType() const noexcept override
     {
         return std::is_same_v<Scalar, double> ? ScalarType::Float64 : ScalarType::Float32;
