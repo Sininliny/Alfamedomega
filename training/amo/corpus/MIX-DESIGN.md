@@ -415,3 +415,7 @@ $$\mathcal L' = \min_{j' \ne j^\ast}\Big[\tfrac{\|M_1' X' - S_{j'}\|_1}{\|S_{j'}
 指标也改：除了所有原子的中位 SI-SDR，再报按能量加权的 SI-SDR 和“离最响 20 dB 以内的原子”的召回，因为很安静的原子对预设几乎没有影响。
 
 **转录器 v2 结果（amo-sep-transcribe v3，2026-12-04）。** 第一次（v2）在 fp16 下 `100·|X|` 溢出，第 1 步起全是 NaN；特征改成 fp32 后正常。0.30 M 参数，每轮 3.2 分钟（T4），第 6 轮验证 note F1 最好 0.724，第 12 轮早停（验证损失还在降，下次 patience 可放宽）。测试集 400 个窗口：干净单轨 note F1 0.83，混入 −30…−6 dB 其他乐器的单轨 0.66（阈值 0.5–0.7 之间差别很小）。对比 §14 的分离网络卷帘头 0.006。模型在 `/mnt/project-files/mix-decomposition/notes-v3/`。接着 amo-sep-evaluate v4：run 2 分离网络（sep-train-b）+ 这个转录器，给出第一个 two_stage_sep。
+
+**第一个两段式结果（amo-sep-evaluate v4：run 2 分离网络 + 转录器 v2）。** 分离（300 个测试窗口）：所有原子中位 SI-SDR −4.5 dB（run 2 自带音符时 −5.6），能量加权 SI-SDR 8.6 dB，离最响 20 dB 以内的原子只有 28% 被分出来（SI-SDR > 0），数量准确率 0.17，平均少 1.8 条轨，匹配轨道的 note F1 0.34。两段式（64 个场景）：two_stage_sep 1.58，细化一轮 1.53，0 个失败（之前 61/64 失败）；对比 network_only 1.51、two_stage_parts 1.53、oracle_parts 0.81。结论：音符问题解决了，瓶颈变成“少分了乐器”，分出来的轨道本身（能量加权 8.6 dB）质量尚可。
+
+**Run 3（amo-sep-train-a v9）。** 从 run 2 续训 25 轮（每轮约 17 分钟，递归训练让每轮慢 30%），验证损失最好在第 20 轮，提取 SI-SDR 7.8 dB（验证不跑递归，和 run 2 的 8.6 不完全可比），停止头准确率 0.89（类别平衡之后不再是常数）。模型在 `sep-run3/`。评估 amo-sep-evaluate v5 挂载 run 3 + 转录器。
