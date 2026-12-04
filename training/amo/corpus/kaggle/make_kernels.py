@@ -545,8 +545,14 @@ def main():
     if not roots:
         raise SystemExit("no sep/shards under /kaggle/input: add the amo-sep-generate outputs")
     run(["nvidia-smi"])
+    start = ["--resume-search", "/kaggle/input"]
+    if SEP_INIT:  # a new run from the other slot's model (mounted): no resume search across slots
+        init = sorted(p for p in Path("/kaggle/input").rglob("run/model.pt") if "sep-train" in str(p))
+        if not init:
+            raise SystemExit("SEP_INIT is set but no sep-train run/model.pt is mounted")
+        start = ["--init", init[0]]
     command = [sys.executable, "-m", "training.amo.corpus.mixsep", "train", "/kaggle/working/run",
-               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--corpus", *roots, "--resume", "auto", *start,
                "--workers", os.cpu_count() or 2, *SEP_TRAIN_ARGS]
     print("$", " ".join(map(str, command)), flush=True)
     code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
@@ -672,6 +678,8 @@ def main():
     parser.add_argument("--sep-eval-scenes", type=int, default=300)
     parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
     parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--sep-init-from", type=int, choices=(0, 1),
+                        help="the other sep train slot starts a new run from this slot's model.pt (0=a, 1=b)")
     parser.add_argument("--notes-args", default="--epochs 40",
                         help="mixnotes train arguments for amo-sep-transcribe, as one string")
     parser.add_argument("--sep-transcriber", action="store_true", help="the evaluation also mounts amo-sep-transcribe")
@@ -764,10 +772,13 @@ def main():
                          gpu=False, internet=True)
         sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS]
         sep_train_args = ["--time-budget-hours", str(args.time_budget_hours), *extra]
-        for slug in SEP_TRAIN_SLUGS:
+        for i, slug in enumerate(SEP_TRAIN_SLUGS):
+            init = args.sep_init_from is not None and args.sep_init_from != i
             write_kernel(args.out / f"sep-train-{slug[-1]}", slug, "AMO sep train " + slug[-1].upper(),
                          args.user, header + common + f"SEP_TRAIN_ARGS = {sep_train_args!r}\n"
-                         + SEP_TRAIN.format(), gpu=True, internet=False, kernel_sources=sep_generated)
+                         f"SEP_INIT = {init}\n" + SEP_TRAIN.format(), gpu=True, internet=False,
+                         kernel_sources=[*sep_generated, *([f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_init_from]}"]
+                                                           if init else [])])
         transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *shlex.split(args.notes_args)]
         write_kernel(args.out / "sep-transcribe", SEP_TRANSCRIBE_SLUG, "AMO sep transcribe", args.user,
                      header + common + f"NOTES_TRAIN_ARGS = {transcribe_args!r}\n" + NOTES_TRAIN.format(),

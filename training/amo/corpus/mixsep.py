@@ -369,15 +369,10 @@ def roll_loss(logits, target, weights):
     return (onset + sustain).mean() + velocity + timing
 
 
-def one_and_rest_losses(model, out, batch, weights, targets):
-    """One-and-rest PIT (MIX-DESIGN.md §14): channel 1 extracts one atom (whichever fits best), channel 0
-    holds the rest, the other channels stay silent. Presence of slot 0 = "something remains" (stop signal).
-    Applied recursively to the rest at inference."""
-    import torch
-    import torch.nn.functional as F
-    x, masks = out["spectrum"], out["masks"]
-    b = x.shape[0]
-    present = batch["present"]
+def orpit_terms(x, masks, targets, present):
+    """One-and-rest error of every candidate atom: (per [B, S] with inf for non-candidates, normalised
+    one/rest estimates). The rest target is ``x - S_j``, so whatever ``x`` holds besides the atoms
+    (leakage left by an earlier extraction) belongs to the rest."""
     norm = x.abs().mean((1, 2))[:, None, None].clamp(min=1e-6)
     xn, tn = x / norm, targets / norm[:, None]
     one, rest = masks[:, :, 1] * xn, masks[:, :, 0] * xn
@@ -386,16 +381,60 @@ def one_and_rest_losses(model, out, batch, weights, targets):
     level = tn.abs().mean((-1, -2))  # B, S
     own = (one[:, None] - tn).abs().mean((-1, -2)) / level.clamp(min=1e-3)
     per = own + (rest[:, None] - (xn[:, None] - tn)).abs().mean((-1, -2))
+    level = level.masked_fill(present == 0, 0)
     loud = level >= level.max(1, keepdim=True).values * 10 ** (-3 / 20)
-    per = per.masked_fill((present == 0) | ~loud, float("inf"))
+    return per.masked_fill((present == 0) | ~loud, float("inf")), xn
+
+
+def balanced_bce(logits, labels):
+    """BCE with both classes weighted equally within the batch (the stop label is ~93% "remains")."""
+    import torch.nn.functional as F
+    p = labels.mean().clamp(0.05, 0.95)
+    weight = labels * 0.5 / p + (1 - labels) * 0.5 / (1 - p)
+    return F.binary_cross_entropy_with_logits(logits, labels, weight=weight)
+
+
+def one_and_rest_losses(model, out, batch, weights, targets):
+    """One-and-rest PIT (MIX-DESIGN.md §14): channel 1 extracts one atom (whichever fits best), channel 0
+    holds the rest, the other channels stay silent. Presence of slot 0 = "something remains" (stop signal).
+    Applied recursively to the rest at inference. With weights["recursive"] = q, a batch is followed with
+    probability q by a second extraction from the network's own rest (§16), so training sees the leakage
+    that recursion sees."""
+    import torch
+    import torch.nn.functional as F
+    x, masks = out["spectrum"], out["masks"]
+    b = x.shape[0]
+    present = batch["present"]
+    per, xn = orpit_terms(x, masks, targets, present)
     best, chosen = per.min(1)
     rows = torch.arange(b, device=x.device)
     remains = (present.sum(1) >= 2).float()
+    stop = balanced_bce if weights.get("balanced_stop") else F.binary_cross_entropy_with_logits
     losses = {"separation": best.mean(),
               "residual": (masks[:, :, 2:] * xn.abs()[:, :, None]).mean() * SLOTS,
               "roll": roll_loss(out["roll"][:, :1].float(), batch["roll"][rows, chosen][:, None].float(), weights),
-              "presence": F.binary_cross_entropy_with_logits(out["presence"][:, 0].float(), remains)}
-    total = sum(weights[k] * v for k, v in losses.items())
+              "presence": stop(out["presence"][:, 0].float(), remains)}
+    second = None
+    if model.training and weights.get("recursive", 0) > 0 and float(torch.rand(())) < weights["recursive"]:
+        left = present.clone()
+        left[rows, chosen] = 0
+        keep = left.sum(1) > 0
+        if bool(keep.any()):
+            with torch.no_grad():
+                rest_wave = torch.istft((masks[:, :, 0].detach() * x).transpose(1, 2), N_FFT, HOP,
+                                        window=model.window, center=True, length=batch["stems"].shape[-1])
+            with torch.autocast(x.device.type, dtype=torch.float16,
+                                enabled=x.is_cuda and not weights.get("no_amp", False)):
+                out2 = model(rest_wave[keep])
+            per2, xn2 = orpit_terms(out2["spectrum"], out2["masks"], targets[keep], left[keep])
+            best2, _ = per2.min(1)
+            second = best2.mean()
+            losses["separation"] = (losses["separation"] + second) / 2
+            losses["residual"] = (losses["residual"] + (out2["masks"][:, :, 2:] * xn2.abs()[:, :, None]).mean()
+                                  * SLOTS) / 2
+            losses["presence"] = (losses["presence"] + stop(out2["presence"][:, 0].float(),
+                                                            (left[keep].sum(1) >= 2).float())) / 2
+    total = sum(weights[k] * v for k, v in losses.items() if k in ("separation", "residual", "roll", "presence"))
     with torch.no_grad():
         wave = torch.istft((masks[:, :, 1] * x).transpose(1, 2), N_FFT, HOP, window=model.window, center=True,
                            length=batch["stems"].shape[-1])
@@ -405,8 +444,8 @@ def one_and_rest_losses(model, out, batch, weights, targets):
         sdr = 10 * torch.log10((scale * ref).pow(2).sum(-1).clamp(min=1e-12)
                                / (wave - scale * ref).pow(2).sum(-1).clamp(min=1e-12))
         stop_ok = ((out["presence"][:, 0] > 0).float() == remains).float().mean()
-    return total, {k: float(v.detach()) for k, v in losses.items()}, {"count_acc": float(stop_ok),
-                                                                        "si_sdr": float(sdr.mean())}
+    metrics = {"count_acc": float(stop_ok), "si_sdr": float(sdr.mean())}
+    return total, {k: float(v.detach()) for k, v in losses.items()}, metrics
 
 
 def compute_losses(model, out, batch, weights):
@@ -538,7 +577,7 @@ def train(args):
     config = {"width": args.width, "blocks": args.blocks, "band_pool": True}
     if args.transcriber:
         config["detach_slots"] = False
-    weights = {**DEFAULT_WEIGHTS, **json.loads(args.loss_weights or "{}")}
+    weights = {**DEFAULT_WEIGHTS, **json.loads(args.loss_weights or "{}"), "no_amp": bool(args.no_amp)}
     model = build_model(config).to(device)
     log(f"model {sum(p.numel() for p in model.parameters()) / 1e6:.2f} M parameters on {device}", log_path)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
@@ -558,6 +597,10 @@ def train(args):
                                             package["history"], package.get("stale", 0))
         restore_rng(package["rng"])
         log(f"resumed {resume} at epoch {epoch} step {step}", log_path)
+    elif args.init:  # start from another run's weights (layers it lacks, e.g. band_pool, start fresh)
+        package = torch.load(args.init, map_location="cpu", weights_only=False)
+        missing, unexpected = model.load_state_dict(package["model"], strict=False)
+        log(f"initialised from {args.init} (missing {len(missing)}, unexpected {len(unexpected)})", log_path)
 
     def checkpoint(name, epoch_value):
         save_checkpoint(output / name, {"schema": CHECKPOINT_SCHEMA, "config": config, "model": model.state_dict(),
@@ -671,7 +714,8 @@ class Separator:
                   else self.separate_slots(mix, threshold))
         if self.transcriber is not None:
             for t in tracks:
-                t["notes"] = self.transcriber.notes(t["track"])
+                if t.get("rest") or self.kind != "orpit":
+                    t["notes"] = self.transcriber.notes(t["track"])
         return tracks
 
     def extract(self, mix, threshold, count, quiet_db):
@@ -690,8 +734,11 @@ class Separator:
                                          center=True, length=len(mix)).T for c in (1, 0))
                 remains = float(torch.sigmoid(out["presence"][0, 0]))
                 rolls = torch.sigmoid(out["roll"][0, 0].float()).cpu().numpy()
-                tracks.append({"slot": step, "track": one.cpu().numpy().astype(np.float64),
-                               "notes": T.roll_notes(rolls), "presence": 1.0, "remains": remains})
+                track = one.cpu().numpy().astype(np.float64)
+                notes = self.transcriber.notes(track) if self.transcriber is not None else T.roll_notes(rolls)
+                if not count and self.transcriber is not None and not notes and tracks:
+                    return tracks  # the transcriber hears no notes in what was extracted: only leakage is left
+                tracks.append({"slot": step, "track": track, "notes": notes, "presence": 1.0, "remains": remains})
                 current = rest
                 quiet = float(rest.pow(2).mean().sqrt()) < level * 10 ** (quiet_db / 20)
                 if not count and (remains < threshold or quiet):
@@ -820,6 +867,13 @@ def evaluate(args):
                                                       resynth.log_spectra(np.stack([stems[j]] * 2, 1))))
                                for i, j in zip(r, c)]
             result["note_f1"] = [note_f1(slots[i]["notes"], row["atoms"][j]["notes"]) for i, j in zip(r, c)]
+            # energy-weighted SI-SDR and recall of the atoms that matter (within 20 dB of the loudest)
+            energy = np.array([float(np.mean(s.astype(np.float64) ** 2)) for s in stems])
+            matched = {int(j): float(-cost[i, j]) for i, j in zip(r, c)}
+            result["energy_si_sdr"] = float(sum(energy[j] * v for j, v in matched.items()) / max(energy.sum(), 1e-12))
+            loud = np.flatnonzero(energy >= energy.max() * 0.01)
+            result["loud_atoms"] = int(len(loud))
+            result["loud_found"] = int(sum(1 for j in loud if matched.get(int(j), -60.0) > 0.0))
         # diagnostics: the mix itself as every estimate, an ideal ratio mask, and all 8 slots ignoring presence
         result["mix_si_sdr"] = [si_sdr(mix, s) for s in stems if si_sdr(mix, s) is not None]
         result["irm_si_sdr"] = [v for v in (si_sdr(t, s) for t, s in zip(ideal_masks(mix, stems), stems))
@@ -835,6 +889,10 @@ def evaluate(args):
                "median_si_sdr": float(np.median(flat("si_sdr"))) if flat("si_sdr") else None,
                "median_log_D": float(np.median(flat("log_D"))) if flat("log_D") else None,
                "mean_note_f1": float(np.mean(flat("note_f1"))) if flat("note_f1") else None,
+               "mean_energy_si_sdr": float(np.mean([r["energy_si_sdr"] for r in rows if "energy_si_sdr" in r]))
+               if any("energy_si_sdr" in r for r in rows) else None,
+               "loud_recall": float(sum(r.get("loud_found", 0) for r in rows)
+                                    / max(sum(r.get("loud_atoms", 0) for r in rows), 1)),
                "median_mix_si_sdr": float(np.median(flat("mix_si_sdr"))) if flat("mix_si_sdr") else None,
                "median_irm_si_sdr": float(np.median(flat("irm_si_sdr"))) if flat("irm_si_sdr") else None,
                "median_all_slots_si_sdr": float(np.median(flat("all_slots_si_sdr")))
@@ -880,6 +938,7 @@ def parse(argv=None):
     t.add_argument("--patience", type=int, default=8)
     t.add_argument("--resume", default="auto")
     t.add_argument("--resume-search", nargs="*")
+    t.add_argument("--init", help="model.pt / checkpoint whose weights start a new run (not resumed)")
     t.add_argument("--no-amp", action="store_true")
     t.add_argument("--max-scenes", type=int, default=0, help="use only the first N windows per split (smoke test)")
     e = sub.add_parser("evaluate")
