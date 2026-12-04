@@ -602,6 +602,10 @@ def main():
     if not sep or not roots:
         raise SystemExit(f"need an amo-sep-train output and the sep corpus, found {{sep}} {{roots}}")
     output = Path("/kaggle/working")
+    if SEP_EVAL_SWEEP:  # stop-rule sweep only
+        run([sys.executable, "-m", "training.amo.corpus.mixsep", "evaluate", sep[0], "--corpus", *roots,
+             "--scenes", SEP_EVAL_SCENES, "--out", output / "stop-sweep.json", "--sweep", *SEP_EVAL_SWEEP], cwd=CODE)
+        return
     run([sys.executable, "-m", "training.amo.corpus.mixsep", "evaluate", sep[0], "--corpus", *roots,
          "--scenes", SEP_EVAL_SCENES, "--out", output / "separator-evaluation.json", *with_notes], cwd=CODE)
     if not SEP_EVAL_STAGE2 or not mix or not parts:
@@ -678,6 +682,8 @@ def main():
     parser.add_argument("--sep-eval-scenes", type=int, default=300)
     parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
     parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--sep-sweep", default="",
+                        help="sep-evaluate only sweeps these stop rules, e.g. '0.5:-24 0.8:-24 0.9:-18'")
     parser.add_argument("--sep-init-from", type=int, choices=(0, 1),
                         help="the other sep train slot starts a new run from this slot's model.pt (0=a, 1=b)")
     parser.add_argument("--notes-args", default="--epochs 40",
@@ -785,7 +791,8 @@ def main():
                      gpu=True, internet=False, kernel_sources=sep_generated)
         write_kernel(args.out / "sep-evaluate", SEP_EVALUATE_SLUG, "AMO sep evaluate", args.user,
                      header + common + f"SEP_EVAL_SCENES = {args.sep_eval_scenes}\n"
-                     f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\nMIX_EVAL_SCENES = "
+                     f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\n"
+                     f"SEP_EVAL_SWEEP = {shlex.split(args.sep_sweep)!r}\nMIX_EVAL_SCENES = "
                      f"{args.mix_eval_scenes}\nMIX_STAGE2_SCENES = {args.mix_stage2_scenes}\n"
                      + (build_library + SEP_EVALUATE).format(), gpu=False, internet=True,
                      kernel_sources=[*sep_generated, f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_eval_slot]}",

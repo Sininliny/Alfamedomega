@@ -738,9 +738,11 @@ class Separator:
                 notes = self.transcriber.notes(track) if self.transcriber is not None else T.roll_notes(rolls)
                 if not count and self.transcriber is not None and not notes and tracks:
                     return tracks  # the transcriber hears no notes in what was extracted: only leakage is left
-                tracks.append({"slot": step, "track": track, "notes": notes, "presence": 1.0, "remains": remains})
+                rest_db = 20 * math.log10(max(float(rest.pow(2).mean().sqrt()), 1e-12) / max(level, 1e-12))
+                tracks.append({"slot": step, "track": track, "notes": notes, "presence": 1.0, "remains": remains,
+                               "rest_db": rest_db})
                 current = rest
-                quiet = float(rest.pow(2).mean().sqrt()) < level * 10 ** (quiet_db / 20)
+                quiet = rest_db < quiet_db
                 if not count and (remains < threshold or quiet):
                     return tracks
             if count or float(current.pow(2).mean().sqrt()) >= level * 10 ** (quiet_db / 20):
@@ -843,10 +845,53 @@ def ideal_masks(mix, stems):
     return [istft(m * x, nperseg=N_FFT, noverlap=N_FFT - HOP, window="hann")[1][:len(mix)] for m in masks]
 
 
+def sweep(args):
+    """Stop-rule sweep for one-and-rest models: one full recursion per scene (7 extractions + rest),
+    then every (threshold, quiet dB) rule is a prefix of it (as in auto mode, a stop drops the rest). Reports count accuracy, loud-atom recall
+    and energy-weighted SI-SDR per rule."""
+    from scipy.optimize import linear_sum_assignment
+    separator = Separator(args.model)
+    corpus = load_corpus(args.corpus)
+    rules = [(float(a), float(b)) for a, b in (r.split(":") for r in args.sweep)]
+    stats = {r: {"count_ok": 0, "diff": 0, "loud": 0, "loud_found": 0, "energy_sdr": 0.0} for r in rules}
+    scenes = split_indices(corpus, "test")[:args.scenes]
+    for index in scenes:
+        row = corpus["rows"][index]
+        mix, stems = scene_audio(corpus, row)
+        full = separator.separate(np.stack([mix, mix], 1), count=SLOTS)
+        energy = np.array([float(np.mean(s.astype(np.float64) ** 2)) for s in stems])
+        loud = np.flatnonzero(energy >= energy.max() * 0.01)
+        sdr = np.array([[si_sdr(t["track"][:, 0], s) or -60.0 for s in stems] for t in full])
+        for threshold, quiet in rules:
+            keep = []
+            for t in full:
+                keep.append(t)
+                if t.get("rest") or t["remains"] < threshold or t["rest_db"] < quiet:
+                    break
+            chosen = [full.index(t) for t in keep]
+            r, c = linear_sum_assignment(-sdr[chosen])
+            matched = {int(j): float(sdr[chosen][i, j]) for i, j in zip(r, c)}
+            st = stats[(threshold, quiet)]
+            st["count_ok"] += int(len(keep) == len(stems))
+            st["diff"] += len(keep) - len(stems)
+            st["loud"] += len(loud)
+            st["loud_found"] += sum(1 for j in loud if matched.get(int(j), -60.0) > 0.0)
+            st["energy_sdr"] += sum(energy[j] * v for j, v in matched.items()) / max(energy.sum(), 1e-12)
+    n = max(len(scenes), 1)
+    summary = {f"{a}:{b}": {"count_acc": st["count_ok"] / n, "mean_found_minus_atoms": st["diff"] / n,
+                            "loud_recall": st["loud_found"] / max(st["loud"], 1),
+                            "mean_energy_si_sdr": st["energy_sdr"] / n} for (a, b), st in stats.items()}
+    prepare.dump(Path(args.out), {"schema": "amo.separator-stop-sweep/1", "scenes": len(scenes), "rules": summary})
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 def evaluate(args):
     from scipy.optimize import linear_sum_assignment
     from training.amo.corpus import resynth
 
+    if args.sweep:
+        return sweep(args)
     separator = Separator(args.model)
     if args.transcriber:
         separator.transcriber = Transcriber(args.transcriber)
@@ -947,6 +992,7 @@ def parse(argv=None):
     e.add_argument("--scenes", type=int, default=300)
     e.add_argument("--out", default="separator-evaluation.json")
     e.add_argument("--transcriber", help="take each track's notes from this transcriber model.pt")
+    e.add_argument("--sweep", nargs="+", help="stop rules THRESHOLD:QUIET_DB to compare (one-and-rest models)")
     return parser.parse_args(argv)
 
 
