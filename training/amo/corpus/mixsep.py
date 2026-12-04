@@ -705,11 +705,19 @@ class Separator:
         self.device = device
         self.kind = package.get("weights", {}).get("kind", "compressed")
         self.transcriber = None  # set to a Transcriber to take notes from each separated track
+        self.threshold, self.quiet_db = 0.5, -24.0  # auto-mode stop rule (see evaluate --sweep)
 
-    def separate(self, mix, threshold=0.5, count=None, quiet_db=-24.0):
+    def set_stop(self, rule):
+        """``rule`` = "THRESHOLD:QUIET_DB" (or None to keep the default)."""
+        if rule:
+            self.threshold, self.quiet_db = (float(x) for x in rule.split(":"))
+
+    def separate(self, mix, threshold=None, count=None, quiet_db=None):
         """Separated tracks of a stereo clip. One-and-rest models (kind "orpit") extract recursively:
         auto mode stops when the stop head says nothing remains or the rest is ``quiet_db`` under the mix;
         ``count`` = K runs exactly K-1 extractions and keeps the rest as the K-th track."""
+        threshold = self.threshold if threshold is None else threshold
+        quiet_db = self.quiet_db if quiet_db is None else quiet_db
         tracks = (self.extract(mix, threshold, count, quiet_db) if self.kind == "orpit"
                   else self.separate_slots(mix, threshold))
         if self.transcriber is not None:
@@ -893,6 +901,7 @@ def evaluate(args):
     if args.sweep:
         return sweep(args)
     separator = Separator(args.model)
+    separator.set_stop(args.stop)
     if args.transcriber:
         separator.transcriber = Transcriber(args.transcriber)
     corpus = load_corpus(args.corpus)
@@ -992,6 +1001,7 @@ def parse(argv=None):
     e.add_argument("--scenes", type=int, default=300)
     e.add_argument("--out", default="separator-evaluation.json")
     e.add_argument("--transcriber", help="take each track's notes from this transcriber model.pt")
+    e.add_argument("--stop", help="auto-mode stop rule THRESHOLD:QUIET_DB (default 0.5:-24)")
     e.add_argument("--sweep", nargs="+", help="stop rules THRESHOLD:QUIET_DB to compare (one-and-rest models)")
     return parser.parse_args(argv)
 
