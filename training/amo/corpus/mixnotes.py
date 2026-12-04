@@ -138,9 +138,12 @@ def build_model(config):
             self.head = nn.Linear(2 * hidden, ROLL_USED)
 
         def features(self, audio):  # B, N -> B, H, T, GRID
-            x = torch.stft(audio.float(), N_FFT, HOP, window=self.window, center=True, return_complex=True).abs()
-            x = torch.einsum("bft,fl->btl", x, self.bank)  # B, T, LOG_BINS
-            x = torch.log1p(100.0 * x / x.mean((1, 2), keepdim=True).clamp(min=1e-8))
+            # fp32 throughout: under fp16 autocast 100 * |X| overflows (a loud partial reaches ~600)
+            with torch.autocast(audio.device.type, enabled=False):
+                x = torch.stft(audio.float(), N_FFT, HOP, window=self.window, center=True,
+                               return_complex=True).abs()
+                x = torch.einsum("bft,fl->btl", x, self.bank)  # B, T, LOG_BINS
+                x = torch.log1p(x / x.mean((1, 2), keepdim=True).clamp(min=1e-8) * 100.0)
             x = torch.nn.functional.pad(x, (0, 1))  # padding bin for harmonics past the top
             return x[..., self.index].permute(0, 2, 1, 3)  # B, H, T, GRID
 
@@ -322,6 +325,9 @@ def train(args):
             with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
                 logits = model(batch["audio"])
             total, parts, metrics = losses_of(logits, batch["roll"], weights)
+            if not torch.isfinite(total):
+                log(f"non-finite loss at step {step}: batch skipped", log_path)
+                continue
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(total).backward()
             scaler.unscale_(optimizer)
@@ -410,7 +416,8 @@ def evaluate(args):
     """Note F1 on test windows: clean atoms and leaky atoms, over a small threshold grid."""
     import torch
     package = torch.load(args.model, map_location="cpu", weights_only=False)
-    transcriber = Transcriber(package)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    transcriber = Transcriber(package, device)
     corpus = mixsep.load_corpus(args.corpus)
     test = mixsep.split_indices(corpus, "test")[:args.windows]
     results = {}
@@ -419,7 +426,7 @@ def evaluate(args):
         for onset_threshold in (0.3, 0.5, 0.7):
             for frame_threshold in (0.3, 0.5):
                 key = f"{name} onset {onset_threshold} frame {frame_threshold}"
-                results[key] = note_f1_of(transcriber.model, data, "cpu", 8, 0, len(test),
+                results[key] = note_f1_of(transcriber.model, data, device, 8, 0, len(test),
                                           {"onset_threshold": onset_threshold, "frame_threshold": frame_threshold})
                 print(f"{key}: note F1 {results[key]:.3f}", flush=True)
     prepare.dump(Path(args.out), {"schema": "amo.transcriber-evaluation/1", "windows": len(test), "f1": results})
