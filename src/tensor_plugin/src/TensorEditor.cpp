@@ -1949,10 +1949,10 @@ void Editor::paintListBoxItem(int row, juce::Graphics& g, int width, int height,
             profile(text.withTrimmedTop(6).withTrimmedBottom(8), bars);
         }
         const auto count = static_cast<float>(group.members.size());
-        const auto width = (meters.getWidth() - 3.0f * (count - 1)) / count;
+        const auto meterWidth = (meters.getWidth() - 3.0f * (count - 1)) / count;
         for (size_t k = 0; k < group.members.size(); ++k)
         {
-            const auto meter = meters.withX(meters.getX() + static_cast<float>(k) * (width + 3)).withWidth(width);
+            const auto meter = meters.withX(meters.getX() + static_cast<float>(k) * (meterWidth + 3)).withWidth(meterWidth);
             g.setColour(alfa::ui::visuals::screenColour(t));
             g.fillRoundedRectangle(meter, 2.5f);
             const auto index = group.members[k].index;
