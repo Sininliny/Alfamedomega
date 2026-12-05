@@ -280,8 +280,9 @@ public:
                 if (data.contains("parameter_metadata") && data.at("parameter_metadata").is_array())
                     for (const auto& meta : data.at("parameter_metadata"))
                     {
-                        if (!meta.is_object() || !meta.contains("index") || !meta.at("index").is_number_unsigned() ||
-                            !meta.contains("min") || !meta.contains("max") || !meta.at("min").is_number() ||
+                        if (!meta.is_object() || !meta.contains("index") ||
+                            !meta.at("index").is_number_unsigned() || !meta.contains("min") ||
+                            !meta.contains("max") || !meta.at("min").is_number() ||
                             !meta.at("max").is_number())
                             continue;
                         const auto index = meta.at("index").get<size_t>();

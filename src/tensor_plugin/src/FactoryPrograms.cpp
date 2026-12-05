@@ -1,6 +1,6 @@
 #include "FactoryPrograms.h"
-#include "FactoryWaveFeatures.inc"
 
+#include "FactoryWaveFeatures.inc"
 #include "alfa/tensor/Compiler.h"
 #include "alfa/tensor/Universe.h"
 
@@ -331,7 +331,8 @@ void addWaveFeatures(Json& document, const std::string& id)
     document["wave_features"] = {
         {"schema", "amo.wave-features/1"},
         {"descriptors", {"tilt", "attack", "sustain", "tail", "noisiness", "roughness", "motion", "width"}},
-        {"matrix", {{"axes", {"destination", "source"}}, {"shape", {count, knobs}}, {"values", std::move(matrix)}}}};
+        {"matrix",
+         {{"axes", {"destination", "source"}}, {"shape", {count, knobs}}, {"values", std::move(matrix)}}}};
     document["budget"]["stored_tensor_elements"] =
         document["budget"]["stored_tensor_elements"].get<std::size_t>() + count * knobs;
 }

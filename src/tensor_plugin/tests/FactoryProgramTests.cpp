@@ -353,8 +353,9 @@ TEST_CASE("Factory sounds carry measured wave feature fallbacks that stay inside
             {
                 for (int c = 0; c < 2; ++c)
                     for (int s = 0; s < 256; ++s)
-                        audio.setSample(c, s, 0.2f * std::sin(0.031f * static_cast<float>(block * 256 + s)) *
-                                                  (c == 0 ? 1.0f : 0.6f) * (block % 16 < 6 ? 1.0f : 0.0f));
+                        audio.setSample(c, s,
+                                        0.2f * std::sin(0.031f * static_cast<float>(block * 256 + s)) *
+                                            (c == 0 ? 1.0f : 0.6f) * (block % 16 < 6 ? 1.0f : 0.0f));
                 auto midi = block == 0 ? notes : juce::MidiBuffer{};
                 if (block == 24)
                     midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
@@ -387,12 +388,14 @@ TEST_CASE("Factory sounds carry measured wave feature fallbacks that stay inside
     }
 }
 
-TEST_CASE("The reviewable factory JSON copies match the executable factory documents", "[tensor-host][factory]")
+TEST_CASE("The reviewable factory JSON copies match the executable factory documents",
+          "[tensor-host][factory]")
 {
     for (const auto& p : factoryPrograms())
     {
         INFO(p.id);
-        std::ifstream input(std::filesystem::path(ALFA_SOURCE_DIR) / "programs" / "factory" / (p.id + ".amo.json"));
+        std::ifstream input(std::filesystem::path(ALFA_SOURCE_DIR) / "programs" / "factory" /
+                            (p.id + ".amo.json"));
         REQUIRE(input.good());
         CHECK(Json::parse(input) == Json::parse(p.document));
     }
