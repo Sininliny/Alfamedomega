@@ -516,6 +516,13 @@ TEST_CASE("Wave feature knobs drive the linear fallback matrix of a sound withou
         CHECK(actual.getSample(0, sample) ==
               Catch::Approx(expected.getSample(0, sample) * 1.5f).margin(.000001));
     CHECK(turned.failures.load() == 0);
+    // The editor dims the knobs of a sound that does not read them; this one reads the knobs only.
+    CHECK(turned.wavesReach.load());
+    CHECK_FALSE(turned.preferencesReach.load());
+    Processor plain;
+    plain.prepareToPlay(48000, 32);
+    REQUIRE(plain.loadJSON(juce::String(sineFixture().dump()), error));
+    CHECK_FALSE(plain.wavesReach.load());
     auto wrong = fixture;
     wrong["wave_features"]["matrix"]["shape"] = {2, 7};
     CHECK_FALSE(turned.loadJSON(juce::String(wrong.dump()), error));
@@ -783,6 +790,81 @@ TEST_CASE("Tensor view shows the matrix and capacity first and opens expert tool
     CHECK(usage[0].name == "Primitives");
     CHECK(usage[0].budget >= usage[0].used);
     CHECK(source.isNotEmpty());
+}
+
+TEST_CASE("Play shows the eight wave knobs and keeps the preference faders behind an opt-in disclosure",
+          "[tensor-host][product][ui-loop]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    Processor processor;
+    processor.prepareToPlay(48000, 128);
+    const auto find = [](juce::Component& root, const juce::String& id)
+    {
+        std::function<juce::Component*(juce::Component&)> search = [&](juce::Component& parent) -> juce::Component*
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (child->getComponentID() == id)
+                    return child;
+                if (auto* found = search(*child))
+                    return found;
+            }
+            return nullptr;
+        };
+        return search(root);
+    };
+    // Visible together with every parent up to the editor (no desktop window in tests).
+    const auto shown = [](juce::Component* c)
+    {
+        for (; c != nullptr && c->getParentComponent() != nullptr; c = c->getParentComponent())
+            if (!c->isVisible())
+                return false;
+        return true;
+    };
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        auto* console = dynamic_cast<alfa::tensorhost::Editor*>(editor.get());
+        REQUIRE(console != nullptr);
+        console->snapshotView(0);
+        for (int i = 0; i < 8; ++i)
+        {
+            auto* knob = dynamic_cast<alfa::tensorhost::ParameterKnob*>(
+                find(*console, "wave.wf" + juce::String(i)));
+            REQUIRE(knob != nullptr);
+            CHECK(shown(knob));
+            CHECK(knob->control().getMinimum() == Catch::Approx(-1));
+            CHECK(knob->control().getMaximum() == Catch::Approx(1));
+            CHECK(knob->control().getValue() == Catch::Approx(0));
+        }
+        auto* attack = dynamic_cast<alfa::tensorhost::ParameterKnob*>(find(*console, "wave.wf1"));
+        attack->control().setValue(.5, juce::sendNotificationSync);
+        CHECK(processor.parameters().getRawParameterValue("wf1")->load() == Catch::Approx(.5));
+        auto* reset = dynamic_cast<juce::Button*>(find(*console, "wave.reset"));
+        REQUIRE(reset != nullptr);
+        reset->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        CHECK(processor.parameters().getRawParameterValue("wf1")->load() == Catch::Approx(0));
+
+        // Preferences are opt-in: hidden until asked for, then remembered.
+        auto* fader = dynamic_cast<juce::Slider*>(find(*console, "wave.pref2"));
+        auto* disclosure = dynamic_cast<juce::Button*>(find(*console, "wave.preferences"));
+        REQUIRE(fader != nullptr);
+        REQUIRE(disclosure != nullptr);
+        CHECK_FALSE(fader->isVisible());
+        disclosure->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        CHECK(shown(fader));
+        CHECK(fader->getHeight() > 20);
+        fader->setValue(-.25, juce::sendNotificationSync);
+        CHECK(processor.parameters().getRawParameterValue("pref2")->load() == Catch::Approx(-.25));
+        // Other views do not show the shape row.
+        console->snapshotView(2);
+        CHECK_FALSE(shown(find(*console, "wave.wf0")));
+    }
+    std::unique_ptr<juce::AudioProcessorEditor> reopened(processor.createEditor());
+    auto* console = dynamic_cast<alfa::tensorhost::Editor*>(reopened.get());
+    console->snapshotView(0);
+    CHECK(shown(find(*console, "wave.pref2")));
 }
 
 TEST_CASE("Sound space projects a control layer onto its strongest directions and telemetry follows blocks",

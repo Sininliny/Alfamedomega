@@ -110,6 +110,26 @@ The default view is about the sound, not the graph.
   The amber shading is how much one small step changes the sound at each point of the plane, from
   the current point with control and parameter clamps applied (finite differences of `Dp⁻¹ Δp`), so
   it fades where controls or parameters run out of range.
+- **Shape** (above Controls): the eight wave feature knobs, host parameters `wf0`-`wf7` (tilt,
+  attack, sustain, tail, noisiness, roughness, motion, width; `amo.wave-features/1`). Each is
+  bipolar and relative: 0 is the loaded sound, and a turn asks for a move of that measured
+  descriptor. The sound moves through the tensor space and other features may follow; the two words
+  under each knob (blue end, amber end: darker/brighter, softer/sharper, decays/holds,
+  shorter/longer, purer/noisier, smoother/rougher, steadier/moving, narrower/wider) name the
+  measured direction, not a timbre promise. The title row shows the live tilt, and the Sound
+  spectrum draws it as a dashed line: a least-squares fit of band level against log2 frequency over
+  50 Hz - 10 kHz, weighted by (power / max)^0.25 as in `training/amo/wave_features.py` (the editor
+  fits the 120 display bands, so it is close to, not identical with, the training measure). A sound
+  without a compiler model reading `wave_feature` and without a `wave_features` matrix dims the
+  knobs and says they do nothing; their values are still stored and automatable. Reset returns all
+  eight to 0. Below 560 px of workspace height the direction words are dropped (the tooltips keep
+  them).
+- **Preferences** (right of Shape): the eight preference faders, host parameters `pref0`-`pref7`,
+  are opt-in. The panel is closed by default and remembers being opened (`preferences_open` in the
+  UI settings). The faders are numbered, not named, because the preference axes are the user's own
+  learned space (no fabricated semantics). They are bipolar from 0 = the loaded sound. When the
+  sound's compiler model does not read `user_preference`, the panel says so. Opening the panel does
+  not turn on preference learning and the faders record nothing; learning stays opt-in and off by default.
 - **Controls** (bottom): the first page of the selected layer's knobs, with user names and the
   learned order. Under each knob, one small square per primitive group (up to 12) shows what a
   positive turn of that control alone does to the group's most affected parameter, amber up, blue

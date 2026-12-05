@@ -3,6 +3,7 @@
 #include "ElementViews.h"
 #include "PresetStore.h"
 #include "TensorProcessor.h"
+#include "WaveControls.h"
 
 #include <nlohmann/json.hpp>
 
@@ -36,6 +37,7 @@ private:
     alfa::ui::AlfaLookAndFeel look_;
     KeyboardView keyboard_;
     LiveScope scope_;
+    WaveControls shape_;
     StereoMeter meters_;
     ExplorationPad exploration_;
     InfluenceView influence_;
@@ -104,7 +106,7 @@ private:
     juce::Rectangle<int> flowArea_, workspace_, highArea_, influenceArea_, xyArea_, scopeArea_, primitiveArea_,
         parameterArea_, routingArea_, layerArea_, tensorArea_, selectionArea_, capacityArea_, settingsArea_,
         footer_, elementsArea_, spaceArea_, layerStateArea_, headingArea_, modesArea_, snapshotArea_,
-        presetArea_, brandArea_, reachArea_;
+        presetArea_, brandArea_, reachArea_, shapeArea_;
     // Every primitive of the sound, grouped as the element views group them; the heading and the knob
     // fingerprints report per group.
     struct Group

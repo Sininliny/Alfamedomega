@@ -64,6 +64,8 @@ public:
     std::array<std::atomic<float>, 2> inputPeak{}, outputPeak{};
     std::atomic<int> activeNotes{0};
     std::atomic<uint64_t> programRevision{0};
+    // Whether the latest loaded sound responds to the wave feature knobs and to the preference faders.
+    std::atomic<bool> wavesReach{false}, preferencesReach{false};
     static juce::String referenceDocument(int index);
     juce::String document() const;
     juce::String inspection() const

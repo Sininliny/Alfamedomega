@@ -35,6 +35,8 @@ public:
                 if (const auto theme = juce::SystemStats::getEnvironmentVariable("ALFA_UI_THEME", {});
                     theme.isNotEmpty())
                     processor.uiSettings().setProperty("theme", theme, nullptr);
+                if (juce::SystemStats::getEnvironmentVariable("ALFA_UI_PREFERENCES", "0") == "1")
+                    processor.uiSettings().setProperty("preferences_open", true, nullptr);
                 std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
                 juce::AudioBuffer<float> audio(2, 64);
                 audio.clear();

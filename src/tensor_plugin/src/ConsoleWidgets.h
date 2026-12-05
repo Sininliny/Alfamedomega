@@ -548,14 +548,15 @@ public:
             g.drawText(juce::String(static_cast<int>(db)), juce::Rectangle<float>(screen.getX() + 2, y(db) - 6, 24, 12),
                        juce::Justification::centredRight);
         }
-        for (const auto& [hz, label] : std::initializer_list<std::pair<float, const char*>>{
+        for (const auto& [hz, label] : std::initializer_list<std::pair<int, const char*>>{
                  {50, "50"}, {100, "100"}, {200, "200"}, {500, "500"}, {1000, "1k"}, {2000, "2k"},
                  {5000, "5k"}, {10000, "10k"}})
         {
+            const auto lineX = x(static_cast<float>(hz));
             g.setColour(alfa::ui::visuals::gridColour(t));
-            g.drawVerticalLine(static_cast<int>(x(hz)), plot.getY(), plot.getBottom());
+            g.drawVerticalLine(static_cast<int>(lineX), plot.getY(), plot.getBottom());
             g.setColour(t.text2.withAlpha(0.7f));
-            g.drawText(label, juce::Rectangle<float>(x(hz) - 16, plot.getBottom() + 3, 32, 11),
+            g.drawText(label, juce::Rectangle<float>(lineX - 16, plot.getBottom() + 3, 32, 11),
                        juce::Justification::centred);
         }
         std::vector<juce::Point<float>> now, next;
@@ -571,6 +572,24 @@ public:
         }
         alfa::ui::visuals::deltaCurves(g, t, now, sounding ? next : std::vector<juce::Point<float>>{},
                                        plot.getBottom());
+        // The Tilt knob's measure on the spectrum: the weighted line fitted through 50 Hz - 10 kHz.
+        if (const auto fit = tiltLine(); fit && sounding)
+        {
+            const auto [slope, at1k] = *fit;
+            const auto levelAt = [&](float hz) { return at1k + slope * std::log2(hz / 1000.0f); };
+            juce::Path line;
+            line.startNewSubPath(x(50.0f), y(levelAt(50.0f)));
+            line.lineTo(x(10000.0f), y(levelAt(10000.0f)));
+            juce::Path dashed;
+            const float dashes[] = {5.0f, 4.0f};
+            juce::PathStrokeType(1.2f).createDashedStroke(dashed, line, dashes, 2);
+            g.setColour(t.text.withAlpha(0.55f));
+            g.fillPath(dashed);
+            g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(9.5f, true));
+            g.drawText("tilt " + juce::String(slope, 1) + " dB/oct",
+                       juce::Rectangle<float>(x(10000.0f) - 110, y(levelAt(10000.0f)) - 15, 108, 12),
+                       juce::Justification::centredRight);
+        }
         if (!listWidth)
             return;
         // Broad properties of the output, now against half a second ago.
@@ -599,7 +618,42 @@ public:
         }
     }
 
+    // Live spectral slope in dB/oct over 50 Hz - 10 kHz, as the Tilt knob measures it (power-weighted
+    // least squares on the slow spectrum), when the output is sounding.
+    std::optional<float> tilt() const
+    {
+        if (const auto fit = tiltLine())
+            return fit->first;
+        return std::nullopt;
+    }
+
 private:
+    std::optional<std::pair<float, float>> tiltLine() const
+    {
+        float peak = floorDb;
+        for (const auto v : slow)
+            peak = juce::jmax(peak, v);
+        if (!seeded || peak <= floorDb + 6)
+            return std::nullopt;
+        double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int used = 0;
+        for (size_t k = 0; k < bandCount; ++k)
+        {
+            const auto hz = frequency(static_cast<float>(k) + 0.5f);
+            if (hz < 50 || hz > 10000 || hz > 0.45f * rate)
+                continue;
+            const auto w = std::pow(10.0, (slow[k] - peak) / 40.0); // (power / max power)^0.25
+            const auto xv = std::log2(hz / 1000.0), yv = static_cast<double>(slow[k]);
+            sw += w, sx += w * xv, sy += w * yv, sxx += w * xv * xv, sxy += w * xv * yv;
+            ++used;
+        }
+        const auto det = sw * sxx - sx * sx;
+        if (used < 3 || det <= 1e-12)
+            return std::nullopt;
+        const auto slope = (sw * sxy - sx * sy) / det;
+        const auto at1k = (sy - slope * sx) / sw;
+        return std::pair{static_cast<float>(juce::jlimit(-24.0, 24.0, slope)), static_cast<float>(at1k)};
+    }
     struct Property
     {
         juce::String name;
@@ -1321,14 +1375,14 @@ public:
     // Values concatenated layer by layer, as the processor publishes them.
     void setValues(const std::vector<float>& live)
     {
-        size_t cursor = 0;
+        size_t next = 0;
         bool changed = false;
         for (auto& layer : layers)
             for (auto& value : layer.values)
-                if (cursor < live.size())
+                if (next < live.size())
                 {
-                    changed = changed || std::abs(value - live[cursor]) > 1e-6;
-                    value = live[cursor++];
+                    changed = changed || std::abs(value - live[next]) > 1e-6;
+                    value = live[next++];
                 }
         if (changed)
             repaint();
@@ -1519,8 +1573,8 @@ public:
             const auto rows = static_cast<int>((entries.size() + static_cast<size_t>(columns) - 1) / static_cast<size_t>(columns));
             // Tiles grow with spare height so a roomy panel is not left half empty.
             // The caption goes first when the height is short; tiles then shrink to 44 px.
-            const auto caption = r.getHeight() >= rows * 54 + 44 ? 44 : 0;
-            const auto pitch = juce::jlimit(44, 110, (r.getHeight() - caption) / juce::jmax(1, rows));
+            const auto captionSpace = r.getHeight() >= rows * 54 + 44 ? 44 : 0;
+            const auto pitch = juce::jlimit(44, 110, (r.getHeight() - captionSpace) / juce::jmax(1, rows));
             for (size_t i = 0; i < entries.size(); ++i)
             {
                 const auto cell = juce::Rectangle<int>(r.getX() + static_cast<int>(i % static_cast<size_t>(columns)) * cellWidth,
@@ -1537,7 +1591,7 @@ public:
                 g.drawText(entries[i].name, text.withTrimmedTop(24), juce::Justification::topLeft);
             }
             r.removeFromTop(rows * pitch);
-            if (caption == 0)
+            if (captionSpace == 0)
                 return;
             g.setColour(t.text2);
             g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11.5f));
