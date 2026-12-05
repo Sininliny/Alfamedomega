@@ -54,7 +54,7 @@ PARTS_GENERATE_SLUGS = ("amo-parts-generate-a", "amo-parts-generate-b")
 PARTS_TRAIN_SLUGS = ("amo-parts-train-a", "amo-parts-train-b")
 PARTS_EVALUATE_SLUG = "amo-parts-evaluate"
 PARTS_STAGE2_SLUG = "amo-parts-stage2"
-SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b")
+SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b", "amo-sep-generate-c", "amo-sep-generate-d")
 SEP_TRAIN_SLUGS = ("amo-sep-train-a", "amo-sep-train-b")
 SEP_EVALUATE_SLUG = "amo-sep-evaluate"
 SEP_TRANSCRIBE_SLUG = "amo-sep-transcribe"
@@ -684,6 +684,8 @@ def main():
     parser.add_argument("--sep-eval-scenes", type=int, default=300)
     parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
     parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--sep-generate-parts", type=int, default=2, choices=(2, 3, 4),
+                        help="separation corpus parts (amo-sep-generate-a..d, --sep-scenes scenes each)")
     parser.add_argument("--sep-stop", default="", help="sep-evaluate stop rule THRESHOLD:QUIET_DB")
     parser.add_argument("--sep-sweep", default="",
                         help="sep-evaluate only sweeps these stop rules, e.g. '0.5:-24 0.8:-24 0.9:-18'")
@@ -774,12 +776,12 @@ def main():
                      f"{args.mix_stage2_scenes}\n" + (build_library + PARTS_STAGE2).format(), gpu=False,
                      internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}"])
     if args.sep:
-        for i, slug in enumerate(SEP_GENERATE_SLUGS):
+        for i, slug in enumerate(SEP_GENERATE_SLUGS[:args.sep_generate_parts]):
             write_kernel(args.out / f"sep-generate-{slug[-1]}", slug, "AMO sep generate " + slug[-1].upper(),
                          args.user, header + common + f"SEP_FIRST = {args.sep_first + i * args.sep_scenes}\n"
                          f"SEP_SCENES = {args.sep_scenes}\n" + (build_library + SEP_GENERATE).format(),
                          gpu=False, internet=True)
-        sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS]
+        sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS[:args.sep_generate_parts]]
         sep_train_args = ["--time-budget-hours", str(args.time_budget_hours), *extra]
         for i, slug in enumerate(SEP_TRAIN_SLUGS):
             init = args.sep_init_from is not None and args.sep_init_from != i
