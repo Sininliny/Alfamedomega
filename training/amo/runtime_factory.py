@@ -285,11 +285,17 @@ def _fallback_document(document, space, knobs):
         return None
     matrix = np.asarray(block["matrix"]["values"], float).reshape(block["matrix"]["shape"])
     doc = copy.deepcopy(document)
-    doc["tensors"]["parameters"]["values"] = (space.effective0 + matrix @ np.asarray(knobs, float)).tolist()
+    values = space.effective0 + matrix @ np.asarray(knobs, float)
+    moved = np.any(matrix != 0, axis=1)
+    for meta in document.get("parameter_metadata", []):      # the host clamps moved rows
+        i = meta["index"]
+        if moved[i]:
+            values[i] = min(max(values[i], meta["min"]), meta["max"])
+    doc["tensors"]["parameters"]["values"] = values.tolist()
     return doc
 
 
-def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, count=160, seed=13):
+def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, count=160, seed=13, max_turned=4):
     document = load_program(program_path)
     calibration = load_calibration(calibration_path)
     space = ProgramSpace(document, calibration=calibration)
@@ -308,7 +314,7 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
     if tables is not None and len(tables) != len(teacher["lattice"]):
         tables = [t for t in tables if t[0] in set(teacher["lattice"].tolist())]
     rng = np.random.default_rng(seed)
-    knobs = rt.sample_knobs(rng, count, zero_fraction=0.1)
+    knobs = rt.sample_knobs(rng, count, zero_fraction=0.1, max_turned=max_turned)
     lattice = teacher["lattice"]
     rows = []
     for n in range(count):
@@ -374,6 +380,39 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
     return summary
 
 
+def _float32(value):
+    """Shortest decimal that parses back to the same float32 (what the Standard tier runs)."""
+    if isinstance(value, list):
+        return [_float32(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _float32(v) for k, v in value.items()}
+    if isinstance(value, float):
+        return float(repr(np.float32(value)).removeprefix("np.float32(").removesuffix(")"))
+    return value
+
+
+def install(program_path, model_path, evaluation_paths, destination_dir):
+    """Write models/runtime/<sound id>.runtime.json: float32-compact weights, short provenance."""
+    document = load_program(program_path)
+    model = json.loads(Path(model_path).read_text(encoding="utf-8"))
+    training = model.get("training", {})
+    summary = {"teacher": training.get("teacher"), "best_validation": training.get("best_validation"),
+               "epochs_run": training.get("epochs_run"), "train_error": training.get("train_error"),
+               "validation_error": training.get("validation_error"),
+               "method": "training/amo/RUNTIME-DESIGN.md", "evaluation": {}}
+    for path in evaluation_paths:
+        report = json.loads(Path(path).read_text(encoding="utf-8"))
+        summary["evaluation"][Path(path).stem] = report.get("summary", report)
+    model = {k: v for k, v in model.items() if k != "training"}
+    for key in ("weights", "golden", "initial_state"):
+        model[key] = _float32(model[key])
+    model["training"] = summary
+    out = Path(destination_dir) / f"{document['preset']['id']}.runtime.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(model, separators=(",", ":")) + "\n", encoding="utf-8")
+    return {"written": str(out), "bytes": out.stat().st_size}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -386,7 +425,13 @@ def main(argv=None):
     p = sub.add_parser("evaluate"); p.add_argument("program", type=Path); p.add_argument("calibration", type=Path)
     p.add_argument("teacher", type=Path); p.add_argument("model", type=Path); p.add_argument("out", type=Path)
     p.add_argument("--count", type=int, default=160)
+    p.add_argument("--max-turned", type=int, default=4)
+    p = sub.add_parser("install"); p.add_argument("program", type=Path); p.add_argument("model", type=Path)
+    p.add_argument("destination", type=Path); p.add_argument("--evaluation", type=Path, nargs="*", default=[])
     args = parser.parse_args(argv)
+    if args.command == "install":
+        print(json.dumps(install(args.program, args.model, args.evaluation, args.destination), indent=1))
+        return
     if args.command == "calibrate":
         result = calibrate(args.programs, args.out, per_program=args.per_program)
     elif args.command == "teach":
@@ -394,7 +439,8 @@ def main(argv=None):
     elif args.command == "dataset":
         result = dataset(args.program, args.teacher, args.out, sequences=args.sequences)
     else:
-        result = evaluate(args.program, args.calibration, args.teacher, args.model, args.out, count=args.count)
+        result = evaluate(args.program, args.calibration, args.teacher, args.model, args.out, count=args.count,
+                          max_turned=args.max_turned)
     print(json.dumps(result, indent=1))
 
 
