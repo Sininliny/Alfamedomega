@@ -186,7 +186,7 @@ def cmd_jobs(ctx: Context, a) -> int:
 
 def cmd_amo(ctx, a) -> int:
     if a.action in (*TRAINING_CATEGORIES, "preflight", "build-dataset", "evaluate-wav") and (
-            a.action in ("train-preference", "train-importance", "preflight", "build-dataset", "evaluate-wav") or a.job or a.python or a.checkpoint or a.resume):
+            a.action in ("preflight", "build-dataset", "evaluate-wav") or a.job or a.python or a.checkpoint or a.resume):
         from .jobs import JobManager
         from .settings import default_home, load_settings
         home = Path(a.home) if a.home else default_home()
@@ -238,9 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     amo.add_argument("--repository", type=Path, required=True, help="repository containing the tensor learner and native runtime")
     actions = amo.add_subparsers(dest="action", required=True)
     for action, help_text in (("train", "dual-supervised offline WAV tensor learning"),
-                              ("train-runtime", "train recurrent runtime tensor compiler and export native GRU weights"),
-                              ("train-preference", "learn independent local pairwise preference"),
-                              ("train-importance", "learn measured context-dependent dimension importance")):
+                              ("train-runtime", "train recurrent runtime tensor compiler and export native GRU weights")):
         command = actions.add_parser(action, help=help_text)
         command.add_argument("manifest", type=Path)
         command.add_argument("model", type=Path)

@@ -19,8 +19,8 @@ Eight stable X automation ports address the first eight highest coordinates.
 Eight wave feature knobs (`wf0`-`wf7`: tilt, attack, sustain, tail, noisiness,
 roughness, motion, width) move the sound along measured descriptors through a
 compiler model's `wave_feature` input or the program's linear `wave_features`
-fallback; eight preference faders (`pref0`-`pref7`) feed the `user_preference`
-input. See `training/METHOD.md`, "Wave feature knobs".
+fallback. The `user_preference` input stays at zero (the preference faders were
+removed on 2026-12-05). See `training/METHOD.md`, "Wave feature knobs".
 Pagination and host port count do not limit internal tensor dimensions.
 
 Settings selects one uniform execution type: Lite/Standard float32, Pro/Studio

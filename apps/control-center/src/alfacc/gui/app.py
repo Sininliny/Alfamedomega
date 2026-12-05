@@ -24,7 +24,7 @@ from ..context import Context
 from ..preference import CATEGORIES, create_batch_job, reset_learning
 from .theme import TOKENS, stylesheet
 from .widgets import Page, PathField, button, card, label
-from .tensor_page import DatasetsPage, EvaluatePage, ImportSoundPage, RankControlsPage, TrainPage, WavToPresetPage
+from .tensor_page import DatasetsPage, EvaluatePage, ImportSoundPage, TrainPage, WavToPresetPage
 
 STATUS_TEXT = {jobs.QUEUED: "Queued", jobs.RUNNING: "Running", jobs.SUCCEEDED: "Done",
                jobs.FAILED: "Failed", jobs.CANCELLED: "Cancelled", jobs.INTERRUPTED: "Interrupted"}
@@ -699,13 +699,11 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.import_page, self.datasets_page = ImportSoundPage(self), DatasetsPage(self)
         self.train_page, self.evaluate_page = TrainPage(self), EvaluatePage(self)
-        self.rank_page = RankControlsPage(self)
         self.wav_preset_page = WavToPresetPage(self)
         self.jobs_page, self.settings_page = JobsPage(self), SettingsPage(self)
         self.preference_page, self.plugins_page = PreferencePage(self), PluginsPage(self)
         sections = [("Audio Tensor Space", [("WAV to Preset", self.wav_preset_page), ("Import sound", self.import_page), ("Datasets", self.datasets_page),
-                                            ("Train", self.train_page), ("Evaluate", self.evaluate_page),
-                                            ("Rank controls", self.rank_page)]),
+                                            ("Train", self.train_page), ("Evaluate", self.evaluate_page)]),
                     ("", [("Jobs", self.jobs_page), ("Settings", self.settings_page)]),
                     ("Library", [("Preferences", self.preference_page),
                                 ("Plugin assimilation", self.plugins_page)])]

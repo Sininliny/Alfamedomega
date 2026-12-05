@@ -52,22 +52,20 @@ def test_tensor_page_uses_durable_training_jobs(qapp, ctx, tmp_path):
     from pathlib import Path
     from alfacc.gui.app import MainWindow
     ctx.settings.training_python = python
-    manifest = tmp_path / "feedback.json"
-    manifest.write_text(json.dumps({"schema": "amo.training-manifest/1", "category": "user_preference",
-        "feature_widths": {"state": 1}, "hidden_width": 4, "steps": 3, "learning_rate": .01,
-        "available_ram_bytes": 10_000_000, "seed": 2, "observations": [{"group_id": "local",
-        "first": {"state": [.8]}, "second": {"state": [.2]}, "preferred_first": True}]}), encoding="utf-8")
-    output = tmp_path / "local-model.json"
+    from test_amo_jobs import runtime_manifest
+    manifest = tmp_path / "events.json"
+    manifest.write_text(json.dumps(runtime_manifest(tmp_path, steps=3)), encoding="utf-8")
+    output = tmp_path / "runtime-model.json"
     win = MainWindow(ctx)
     win.show()
     ctx.settings.repo_dir = str(Path(__file__).resolve().parents[3])
     page = win.train_page
-    page.set_role("train-preference")
+    page.set_role("train-runtime")
     page.manifest.setText(str(manifest))
     page.output.setText(str(output))
     page.train()
     first_job_id = page.job_id
-    second_output = tmp_path / "second-local-model.json"
+    second_output = tmp_path / "second-runtime-model.json"
     page.output.setText(str(second_output))
     page.train()
     assert page.job_id != first_job_id
@@ -79,7 +77,7 @@ def test_tensor_page_uses_durable_training_jobs(qapp, ctx, tmp_path):
     assert ctx.jobs.get(first_job_id)["status"] == "succeeded"
     assert page.progress.value() == page.progress.maximum()
     assert "saved " in page.log.toPlainText()
-    assert json.loads(output.read_text())["category"] == "user_preference"
+    assert json.loads(output.read_text())["schema"].startswith("amo.runtime")
     win.grab().save(str(tmp_path / "amo-centre.png"))
     win.close()
 
@@ -108,20 +106,6 @@ def test_amo_centre_puts_tensor_work_first_and_checks_inputs(qapp, ctx):
     win.show_page(win.evaluate_page)
     assert win.evaluate_page.model.text() == "/data/model.pt"
     assert win.evaluate_page.manifest.text() == "/mine/manifest.json"
-    # Ranking needs the sound, model and context, then queues a rank-controls job for the chosen layer.
-    win.amo_recent["importance_model"] = "/data/importance.json"
-    win.show_page(win.rank_page)
-    assert win.rank_page.model.text() == "/data/importance.json"
-    win.rank_page.rank()
-    assert "Sound" in win.rank_page.panel.status.text() and "Context features" in win.rank_page.panel.status.text()
-    win.rank_page.sound.setText("/data/sound.json")
-    win.rank_page.context.setText("/data/context.json")
-    win.rank_page.output.setText("/data/ranked.json")
-    win.rank_page.layer.setValue(1)
-    win.rank_page.rank()
-    job = ctx.jobs.get(win.rank_page.job_id)
-    assert job["title"] == "Rank sound controls"
-    assert job["steps"][0]["argv"][-2:] == ["--layer", "1"]
     win.close()
 
 

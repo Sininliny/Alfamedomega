@@ -69,10 +69,9 @@ state, and no inference rate is assumed. Value targets are normalised per coordi
 during training, like the WAV learner's, and the statistics are folded into the values
 head afterwards, so the model and its export predict raw tensor units. `export_runtime_model` writes exact
 PyTorch GRU weights, explicit inference clock and golden differential vectors for
-C++ execution. `local_learning.py` supplies a separate local pairwise preference
-model and context-dependent measured-importance model. Both have independent
-CPU working-memory allowances; preferences and dimension importance are learned
-from local labels rather than assumed rankings.
+C++ execution. The local preference and context-importance models
+(`local_learning.py`, `ranking.py`) were removed on 2026-12-05; preference learning is
+frozen in `preference/alfapref`.
 
 `wave_features.py` defines the eight wave feature knobs (`amo.wave-features/1`): the
 descriptor measurements, percentile calibration, the main-direction teacher in the

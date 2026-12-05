@@ -36,7 +36,7 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 
 ## Frozen (kept, not developed)
 
-- Adaptive preference learning (`preference/alfapref`). The plugin's preference faders are being removed.
+- Adaptive preference learning (`preference/alfapref`).
 
 ## Cut on 2026-12-05 (in git history before that date)
 
@@ -47,4 +47,7 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 - AMO Centre's Models folder, method training and ONNX export (pages, CLI commands, settings).
 - The Python tier-conversion optimizer (`training/amo/tiers.py`). There is no tier selector;
   capacity validation and the precision policy remain.
+- The plugin's eight preference faders (`pref0`-`pref7`). The `user_preference` model input stays at zero.
+- The local preference and context-importance models (`training/amo/local_learning.py`, `ranking.py`)
+  and AMO Centre's Train preference / Train importance roles and Rank controls page.
 - Superseded design documents moved to `docs/archive`.
