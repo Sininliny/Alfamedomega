@@ -186,7 +186,10 @@ differentiable proxy; descriptors need not be differentiable for SPSA.
 
 Two outputs exist together: the runtime compiler reads the knobs as its seventh input category
 `wave_feature`, and `fallback_matrix` exports the knob-0 linearization as the program's
-`wave_features` block for sounds without such a model. The eight wave feature knobs and eight
+`wave_features` block for sounds without such a model. The factory sounds carry measured
+fallbacks from `python -m training.amo.factory_wave --write` (native renders, teacher
+directions, calibration `training/amo/factory_wave_calibration.json`, each knob verified by
+rendering it at -1 and +1; knobs that fail stay zero). The eight wave feature knobs and eight
 user preference faders are separate host controls. These are measured-descriptor controls, not
 hand-authored semantic macros (see `docs/audio-tensor-space/mission.md`).
 

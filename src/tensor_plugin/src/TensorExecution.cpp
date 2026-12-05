@@ -103,6 +103,9 @@ class Execution final : public TensorExecution
     // Linear wave feature fallback (amo.wave-features/1): parameter x knob matrix applied when no
     // compiler model reads the wave_feature input. Empty when the sound carries none.
     std::vector<Scalar> waveMatrix_;
+    // Authored [min, max] of each parameter the fallback moves (parameter_metadata); the
+    // knobs saturate there instead of pushing a parameter past its range. Infinite otherwise.
+    std::vector<std::array<Scalar, 2>> waveBounds_;
     std::array<Scalar, 8> wave_{};
     bool modelReadsWave_ = false, modelReadsPreference_ = false;
     std::vector<Mix> mix_;
@@ -271,6 +274,21 @@ public:
                     throw std::invalid_argument("Wave feature matrix exceeds stored tensor capacity");
                 stored += matrix.values.size();
                 waveMatrix_ = matrix.values;
+                const auto parameters = controls_.parameters.values.size();
+                waveBounds_.assign(parameters, {-std::numeric_limits<Scalar>::infinity(),
+                                                std::numeric_limits<Scalar>::infinity()});
+                if (data.contains("parameter_metadata") && data.at("parameter_metadata").is_array())
+                    for (const auto& meta : data.at("parameter_metadata"))
+                    {
+                        if (!meta.is_object() || !meta.contains("index") || !meta.at("index").is_number_unsigned() ||
+                            !meta.contains("min") || !meta.contains("max") || !meta.at("min").is_number() ||
+                            !meta.at("max").is_number())
+                            continue;
+                        const auto index = meta.at("index").get<size_t>();
+                        const auto low = meta.at("min").get<double>(), high = meta.at("max").get<double>();
+                        if (index < parameters && std::isfinite(low) && std::isfinite(high) && low <= high)
+                            waveBounds_[index] = {static_cast<Scalar>(low), static_cast<Scalar>(high)};
+                    }
             }
             if (data.contains("latentSound"))
             {
@@ -515,8 +533,13 @@ public:
         }
         if (waveFallback)
             for (size_t d = 0; d < mapped_.size(); ++d)
+            {
+                Scalar offset = 0;
                 for (size_t k = 0; k < wave_.size(); ++k)
-                    mapped_[d] += waveMatrix_[d * wave_.size() + k] * wave_[k];
+                    offset += waveMatrix_[d * wave_.size() + k] * wave_[k];
+                if (offset != 0)
+                    mapped_[d] = std::clamp(mapped_[d] + offset, waveBounds_[d][0], waveBounds_[d][1]);
+            }
         for (size_t i = 0; i < controls_.parameterLocks.size(); ++i)
             if (controls_.parameterLocks[i])
                 mapped_[i] = controls_.parameters.values[i];

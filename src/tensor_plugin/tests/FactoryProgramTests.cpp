@@ -299,3 +299,101 @@ TEST_CASE("Production fragments import render and round trip through the native 
         REQUIRE(restored.document() == processor.document());
     }
 }
+
+TEST_CASE("Factory sounds carry measured wave feature fallbacks that stay inside authored bounds",
+          "[tensor-host][factory][wave]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    for (const auto& p : factoryPrograms())
+    {
+        INFO(p.id);
+        const auto j = Json::parse(p.document);
+        // FIR Sculpt has no editable parameters, so nothing can carry its knobs.
+        REQUIRE(j.contains("wave_features") == (p.id != "fir-sculpt"));
+        Processor processor;
+        processor.prepareToPlay(48000, 256);
+        juce::String error;
+        REQUIRE(processor.loadJSON(juce::String(p.document), error));
+        CHECK(processor.wavesReach.load() == j.contains("wave_features"));
+        if (!j.contains("wave_features"))
+            continue;
+        const auto& m = j["wave_features"]["matrix"];
+        const auto values = m["values"].get<std::vector<double>>();
+        const auto count = j["tensors"]["parameters"]["values"].size();
+        REQUIRE(m["shape"] == Json::array({count, 8}));
+        std::array<bool, 8> used{};
+        for (std::size_t d = 0; d < count; ++d)
+            for (std::size_t k = 0; k < 8; ++k)
+                if (values[d * 8 + k] != 0)
+                {
+                    used[k] = true;
+                    // only editable, non-driven parameters with a real range move
+                    bool editable = false;
+                    for (const auto& meta : j["parameter_metadata"])
+                        if (meta["index"].get<std::size_t>() == d)
+                            editable = !meta["driven"].get<bool>() &&
+                                       meta["max"].get<double>() > meta["min"].get<double>();
+                    CHECK(editable);
+                }
+        // Every knob the sound answers renders finite audio at both extremes, different from knob 0.
+        juce::MidiBuffer notes;
+        notes.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
+        const auto play = [&](int knob, float value)
+        {
+            Processor host;
+            host.prepareToPlay(48000, 256);
+            juce::String loadError;
+            REQUIRE(host.loadJSON(juce::String(p.document), loadError));
+            host.mode.store(j["preferred_mode"].get<int>());
+            if (knob >= 0)
+                host.setParameterValue("wf" + juce::String(knob), value);
+            juce::AudioBuffer<float> audio(2, 256);
+            std::vector<float> out;
+            for (int block = 0; block < 64; ++block)
+            {
+                for (int c = 0; c < 2; ++c)
+                    for (int s = 0; s < 256; ++s)
+                        audio.setSample(c, s, 0.2f * std::sin(0.031f * static_cast<float>(block * 256 + s)) *
+                                                  (c == 0 ? 1.0f : 0.6f) * (block % 16 < 6 ? 1.0f : 0.0f));
+                auto midi = block == 0 ? notes : juce::MidiBuffer{};
+                if (block == 24)
+                    midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+                host.processBlock(audio, midi);
+                for (int c = 0; c < 2; ++c)
+                    for (int s = 0; s < 256; ++s)
+                        out.push_back(audio.getSample(c, s));
+            }
+            CHECK(host.failures.load() == 0);
+            return out;
+        };
+        const auto reference = play(-1, 0);
+        for (int k = 0; k < 8; ++k)
+        {
+            if (!used[static_cast<std::size_t>(k)])
+                continue;
+            for (float value : {-1.0f, 1.0f})
+            {
+                INFO("knob " << k << " at " << value);
+                const auto turned = play(k, value);
+                double difference = 0;
+                for (std::size_t i = 0; i < turned.size(); ++i)
+                {
+                    REQUIRE(std::isfinite(turned[i]));
+                    difference += std::abs(turned[i] - reference[i]);
+                }
+                CHECK(difference > 0);
+            }
+        }
+    }
+}
+
+TEST_CASE("The reviewable factory JSON copies match the executable factory documents", "[tensor-host][factory]")
+{
+    for (const auto& p : factoryPrograms())
+    {
+        INFO(p.id);
+        std::ifstream input(std::filesystem::path(ALFA_SOURCE_DIR) / "programs" / "factory" / (p.id + ".amo.json"));
+        REQUIRE(input.good());
+        CHECK(Json::parse(input) == Json::parse(p.document));
+    }
+}

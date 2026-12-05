@@ -1,4 +1,5 @@
 #include "FactoryPrograms.h"
+#include "FactoryWaveFeatures.inc"
 
 #include "alfa/tensor/Compiler.h"
 #include "alfa/tensor/Universe.h"
@@ -310,6 +311,30 @@ FactoryProgram fx(std::string id, std::string name, std::string description, Bui
     j["preset"] = {{"schema", "amo.preset/1"}, {"id", id}, {"name", name}, {"category", "FX"}};
     return {std::move(id), std::move(name), "FX", std::move(description), j.dump(2)};
 }
+// Measured linear wave feature fallback (training/amo/factory_wave.py). Every program
+// whose measurement kept at least one knob carries a parameter x 8 matrix; the rest
+// (FIR Sculpt has no editable parameters) carry none, so their knobs stay dimmed.
+void addWaveFeatures(Json& document, const std::string& id)
+{
+    constexpr std::size_t knobs = 8;
+    const auto count = document["tensors"]["parameters"]["values"].size();
+    std::vector<double> matrix(count * knobs, 0.0);
+    bool any = false;
+    for (const auto& entry : factorywave::entries)
+        if (id == entry.program)
+        {
+            matrix.at(entry.parameter * knobs + entry.knob) = entry.value;
+            any = true;
+        }
+    if (!any)
+        return;
+    document["wave_features"] = {
+        {"schema", "amo.wave-features/1"},
+        {"descriptors", {"tilt", "attack", "sustain", "tail", "noisiness", "roughness", "motion", "width"}},
+        {"matrix", {{"axes", {"destination", "source"}}, {"shape", {count, knobs}}, {"values", std::move(matrix)}}}};
+    document["budget"]["stored_tensor_elements"] =
+        document["budget"]["stored_tensor_elements"].get<std::size_t>() + count * knobs;
+}
 std::vector<FactoryProgram> makePrograms()
 {
     std::vector<FactoryProgram> programs;
@@ -404,6 +429,7 @@ std::vector<FactoryProgram> makePrograms()
         auto data = Json::parse(program.document);
         data["tier"] = "Standard";
         data["scalar_type"] = "float32";
+        addWaveFeatures(data, program.id);
         program.document = data.dump(2);
     }
     return programs;
