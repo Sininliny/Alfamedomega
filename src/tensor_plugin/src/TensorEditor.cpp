@@ -100,6 +100,7 @@ Editor::Editor(Processor& p)
     , processor_(p)
     , keyboard_(p.keyboard, look_)
     , scope_(p, look_)
+    , shape_(p, look_)
     , meters_(p, look_)
     , exploration_(p, look_)
     , influence_(look_)
@@ -127,6 +128,12 @@ Editor::Editor(Processor& p)
              &openPreset_, &panic_, &bypass_, &a_, &b_, &capture_, &undo_, &redo_, &keyboard_, &meters_})
         addAndMakeVisible(c);
     version_.setVisible(false);
+    addChildComponent(shape_);
+    shape_.onLayoutChange = [this]
+    {
+        resized();
+        repaint();
+    };
     status_.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11.5f));
     // Buttons inside a recessed group the editor draws read as segments; tabs as underlined text.
     for (auto* c : std::initializer_list<juce::Button*>{&previousSound_, &nextSound_, &library_, &a_, &b_})
@@ -1005,6 +1012,7 @@ void Editor::resized()
     // the controls along the bottom. Controls: the knobs on top, then influence, every layer live and XY.
     auto play = workspace_;
     constexpr int gap = 10;
+    shapeArea_ = {};
     if (view_ == 4)
     {
         highArea_ = play.removeFromTop(juce::jmin(184, play.getHeight() * 2 / 5));
@@ -1019,6 +1027,12 @@ void Editor::resized()
     {
         highArea_ = play.removeFromBottom(juce::jlimit(118, 132, play.getHeight() / 4));
         play.removeFromBottom(gap);
+        // Shape: the eight wave feature knobs, and the preference faders when opened, above the controls.
+        // Short editors drop the shape row's direction words so the sound keeps a readable height.
+        const auto compactShape = workspace_.getHeight() < 560;
+        shape_.setCompact(compactShape);
+        shapeArea_ = play.removeFromBottom(WaveControls::preferredHeight(compactShape));
+        play.removeFromBottom(gap);
         auto right = play.removeFromRight(juce::jlimit(320, 440, play.getWidth() * 33 / 100));
         play.removeFromRight(gap);
         // The heading takes the rows it lists and no more; the sound space takes the rest.
@@ -1026,7 +1040,7 @@ void Editor::resized()
             96, right.getHeight() / 2, HeadingView::preferredHeight(groups_.size(), right.getWidth())));
         right.removeFromBottom(gap);
         spaceArea_ = right;
-        scopeArea_ = play.removeFromTop(play.getHeight() * 44 / 100);
+        scopeArea_ = play.removeFromTop(juce::jmax(play.getHeight() * 44 / 100, juce::jmin(128, play.getHeight() / 2)));
         play.removeFromTop(gap);
         elementsArea_ = play;
         // Elements share one row; as many as fit at a readable width.
@@ -1080,6 +1094,7 @@ void Editor::resized()
     yAxis_.setBounds(axes.reduced(2, 0));
     exploration_.setBounds(xp.withTrimmedTop(6));
     scope_.setBounds(scopeArea_);
+    shape_.setBounds(shapeArea_);
 
     // Structure: instances, the selected instance's parameters, and the relationships into it.
     primitiveArea_ = workspace_;
@@ -1269,7 +1284,7 @@ void Editor::chooseView(int index)
     for (size_t i = 0; i < tabs_.size(); ++i)
         tabs_[i].setToggleState(static_cast<int>(i) == view_, juce::dontSendNotification);
     const auto controls = view_ == 0 || view_ == 4;
-    for (auto* c : std::initializer_list<juce::Component*>{&scope_, &space_, &heading_})
+    for (auto* c : std::initializer_list<juce::Component*>{&scope_, &space_, &heading_, &shape_})
         c->setVisible(view_ == 0);
     for (auto& element : elements_)
         element->setVisible(view_ == 0);
@@ -2935,7 +2950,10 @@ void Editor::timerCallback()
     undo_.setEnabled(processor_.undoManager().canUndo());
     redo_.setEnabled(processor_.undoManager().canRedo());
     if (view_ == 0)
+    {
         scope_.tick();
+        shape_.refresh(scope_.tilt());
+    }
     meters_.repaint();
     exploration_.repaint();
     const auto fresh = telemetryFresh();

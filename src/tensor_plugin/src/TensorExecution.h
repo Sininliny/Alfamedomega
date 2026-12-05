@@ -57,6 +57,10 @@ public:
                            std::span<std::atomic<float>> layerValues) noexcept = 0;
     virtual std::vector<float> highestDefaults() const = 0;
     virtual std::string inspection() const = 0;
+    // Whether the sound responds to the wave feature knobs (a compiler model reading wave_feature, or the
+    // linear fallback matrix) and to the preference faders (a compiler model reading user_preference).
+    virtual bool readsWaveFeatures() const noexcept = 0;
+    virtual bool readsPreferences() const noexcept = 0;
     virtual alfa::tensor::ScalarType scalarType() const noexcept = 0;
 };
 std::unique_ptr<TensorExecution> prepareExecution(std::string_view, double sampleRate, std::string& error);
