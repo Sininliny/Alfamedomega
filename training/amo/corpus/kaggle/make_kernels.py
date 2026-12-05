@@ -46,6 +46,20 @@ SENSITIVITY_SLUG = "amo-corpus-sensitivity"
 MIX_GENERATE_SLUG = "amo-mix-generate"
 MIX_TRAIN_SLUGS = ("amo-mix-train-a", "amo-mix-train-b")
 MIX_SMOKE_SLUG = "amo-mix-smoke"
+MIX_EVALUATE_SLUG = "amo-mix-evaluate"
+MIX_RESCORE_SLUG = "amo-mix-rescore"
+MIX_STAGE2_SLUG = "amo-mix-stage2"
+MIX_EXPORT_SLUG = "amo-mix-export"
+PARTS_GENERATE_SLUGS = ("amo-parts-generate-a", "amo-parts-generate-b")
+PARTS_TRAIN_SLUGS = ("amo-parts-train-a", "amo-parts-train-b")
+PARTS_EVALUATE_SLUG = "amo-parts-evaluate"
+PARTS_STAGE2_SLUG = "amo-parts-stage2"
+SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b")
+SEP_TRAIN_SLUGS = ("amo-sep-train-a", "amo-sep-train-b")
+SEP_EVALUATE_SLUG = "amo-sep-evaluate"
+SEP_TRANSCRIBE_SLUG = "amo-sep-transcribe"
+SEP_TRANSCRIBE_ARGS = ["--transcriber", "--remix", "0", "--epochs", "30", "--loss-weights",
+                       '{"kind": "orpit", "separation": 0, "residual": 0, "presence": 0}']
 
 
 def bundle():
@@ -214,11 +228,13 @@ def find_mix_corpus():
     target = Path("/tmp/mix")
     if (target / "mix-corpus" / "report.json").exists():
         return target / "mix-corpus"
-    for archive in sorted(Path("/kaggle/input").rglob("mix-corpus.tar")):
+    archives = sorted(Path("/kaggle/input").rglob("mix-corpus.tar"))
+    for archive in archives:  # parts built with --first merge: disjoint shards/ folders
         target.mkdir(parents=True, exist_ok=True)
         print(f"extracting {{archive}}", flush=True)
         with tarfile.open(archive) as stream:
             stream.extractall(target)
+    if archives:
         return target / "mix-corpus"
     raise SystemExit("mix-corpus.tar not found under /kaggle/input: add the amo-mix-generate output")
 '''
@@ -285,6 +301,297 @@ main()
 '''
 
 
+MIX_RESCORE = r'''
+def main():
+    # CPU: candidate rescoring + lambda grid search on the rebuilt eval corpus (MIX-DESIGN.md §11).
+    unpack()
+    models = sorted(Path("/kaggle/input").rglob("run/model.pt"), key=lambda p: p.stat().st_mtime) \
+        or sorted(Path("/kaggle/input").rglob("run/best.pt"), key=lambda p: p.stat().st_mtime)
+    if not models:
+        raise SystemExit("run/model.pt or best.pt not found under /kaggle/input: add an amo-mix-train output")
+    build_library()
+    corpus = Path("/tmp/mix/eval-corpus")
+    run([sys.executable, "-m", "training.amo.corpus.mixscene", "build", corpus, "--scenes", MIX_EVAL_SCENES,
+         "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    output = Path("/kaggle/working")
+    run([sys.executable, "-m", "training.amo.corpus.mixinfer", "tune", corpus, models[-1], "--tune-scenes",
+         MIX_RESCORE_SCENES, "--test-scenes", MIX_RESCORE_SCENES, "--workers", os.cpu_count() or 4,
+         "--out", output / "mix-rescore.json"], cwd=CODE)
+
+
+main()
+'''
+
+MIX_EXPORT = r'''
+def main():
+    # CPU: end-to-end export check (MIX-DESIGN.md §15) on held-out scenes, one of them 16 s long.
+    unpack()
+    models = sorted(Path("/kaggle/input").rglob("run/model.pt"), key=lambda p: p.stat().st_mtime)
+    models = [p for p in models if "mix" in str(p)] or models
+    if not models:
+        raise SystemExit("run/model.pt not found under /kaggle/input: add an amo-mix-train output")
+    print("model", models[-1], flush=True)
+    build_library()
+    sys.path.insert(0, str(CODE))
+    import copy, json
+    from training.amo.corpus import mixscene, prepare
+    inputs = Path("/tmp/export-inputs")
+    inputs.mkdir(parents=True, exist_ok=True)
+    picked, index = [], 0
+    while len(picked) < MIX_EXPORT_SCENES:
+        index += 1
+        if mixscene.split_of(index) != "test":
+            continue
+        scene = mixscene.build_scene(mixscene.SEED, index)
+        scene = scene[0] if isinstance(scene, tuple) else scene
+        if scene is None:
+            continue
+        echo = any(i["note_echo"] for i in scene["instruments"])
+        if len(picked) == 1 and not echo:  # the second scene has a pitched note echo
+            continue
+        picked.append((index, scene))
+    long = copy.deepcopy(picked[0][1])  # 2 x the first scene: same instruments over 16 s (window linking)
+    shift = long["seconds"]
+    long["seconds"] = 2 * shift
+    for inst in long["instruments"]:
+        inst["notes"] = inst["notes"] + [[n[0] + shift, *n[1:]] for n in inst["notes"]]
+    picked.append((f"{{picked[0][0]}}x2", long))
+    rescore = Path("/tmp/export-inputs/rescore.json")
+    rescore.write_text(json.dumps({{"lambda": MIX_EXPORT_LAMBDA}}))
+    summary = []
+    for index, scene in picked:
+        name = f"scene-{{index}}"
+        _, mix, _ = mixscene.render_scene(scene)
+        wav = inputs / f"{{name}}.wav"
+        prepare.write_wav(wav, mix, mixscene.SAMPLE_RATE)
+        truth = {{"instruments": len(scene["instruments"]), "seconds": scene["seconds"],
+                 "echo": [i["note_echo"] is not None for i in scene["instruments"]],
+                 "families": [[l["family"] for l in i["layers"]] for i in scene["instruments"]],
+                 "notes": [len(i["notes"]) for i in scene["instruments"]], "bus": [f["type"] for f in scene["bus_fx"]]}}
+        out = Path("/kaggle/working/export") / name
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "truth.json").write_text(json.dumps(truth, indent=1))
+        for label, extra in (("auto", []), ("auto-rescored", ["--rescore", rescore]),
+                             ("fixed", ["--count", truth["instruments"]])):
+            target = out / label
+            try:
+                run([sys.executable, "-m", "training.amo.corpus.mixexport", models[-1], wav, "--out", target,
+                     "--preview", *extra], cwd=CODE)
+            except subprocess.CalledProcessError as error:
+                print("export failed:", error, flush=True)
+            report = json.loads((target / "report.json").read_text()) if (target / "report.json").exists() else {{}}
+            summary.append({{"scene": name, "mode": label, "true_K": truth["instruments"],
+                            "K": len(report.get("instruments", [])),
+                            "distance": report.get("preview", {{}}).get("distance"),
+                            "echo": [bool(e["note_echo"]) for e in report.get("instruments", [])],
+                            "errors": [e.get("error") for e in report.get("instruments", []) if e.get("error")]}})
+            print("SUMMARY", json.dumps(summary[-1]), flush=True)
+    Path("/kaggle/working/export-summary.json").write_text(json.dumps(summary, indent=1))
+
+
+main()
+'''
+
+MIX_STAGE2 = r'''
+def main():
+    # CPU: two-stage decomposition (MIX-DESIGN.md §12): mix model + corpus encoder (run 3).
+    unpack()
+    models = sorted(Path("/kaggle/input").rglob("run/model.pt"), key=lambda p: p.stat().st_mtime)
+    mix = [p for p in models if "mix" in str(p)]
+    encoder = [p for p in models if "corpus" in str(p)]
+    if not mix or not encoder:
+        raise SystemExit(f"need an amo-mix-train and an amo-corpus-train output, found {{models}}")
+    build_library()
+    corpus = Path("/tmp/mix/eval-corpus")
+    run([sys.executable, "-m", "training.amo.corpus.mixscene", "build", corpus, "--scenes", MIX_EVAL_SCENES,
+         "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    run([sys.executable, "-m", "training.amo.corpus.mixstage2", "evaluate", corpus, mix[-1], encoder[-1],
+         "--split", "test", "--scenes", MIX_STAGE2_SCENES, "--workers", os.cpu_count() or 4,
+         "--out", Path("/kaggle/working") / "mix-stage2.json"], cwd=CODE)
+
+
+main()
+'''
+
+MIX_EVALUATE = r'''
+def main():
+    # CPU: rebuilds the first scenes of the corpus (deterministic), scores the newest mounted model.
+    unpack()
+    models = sorted(Path("/kaggle/input").rglob("run/model.pt"), key=lambda p: p.stat().st_mtime) \
+        or sorted(Path("/kaggle/input").rglob("run/best.pt"), key=lambda p: p.stat().st_mtime)
+    if not models:
+        raise SystemExit("run/model.pt or best.pt not found under /kaggle/input: add an amo-mix-train output")
+    build_library()
+    corpus = Path("/tmp/mix/eval-corpus")
+    run([sys.executable, "-m", "training.amo.corpus.mixscene", "build", corpus, "--scenes", MIX_EVAL_SCENES,
+         "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    output = Path("/kaggle/working")
+    run([sys.executable, "-m", "training.amo.corpus.mixtrain", "evaluate", corpus, models[-1], "--split",
+         "validation", "--resynth", MIX_EVAL_RESYNTH, "--listen", 6, "--listen-dir", output / "listen",
+         "--out", output / "mix-evaluation.json"], cwd=CODE)
+
+
+main()
+'''
+
+PARTS_GENERATE = r'''
+def main():
+    # CPU: part-encoder samples (MIX-DESIGN.md §13) of scenes PARTS_FIRST..PARTS_FIRST+PARTS_SCENES-1,
+    # written straight to the output (no tar) so the train kernel reads them from its read-only input.
+    began = time.time()
+    unpack()
+    build_library()
+    output = Path("/kaggle/working/parts")
+    run([sys.executable, "-m", "training.amo.corpus.mixparts", "build", output, "--first", PARTS_FIRST,
+         "--scenes", PARTS_SCENES, "--per-shard", 200, "--workers", os.cpu_count() or 4], cwd=CODE)
+    # Smoke-test the model code on a few parts (torch is in the Kaggle image); never fails the job.
+    smoke = subprocess.run(list(map(str, [sys.executable, "-m", "training.amo.corpus.mixparts", "train", "/tmp/parts-smoke",
+                            "--corpus", output, "--epochs", 1, "--batch-size", 8, "--max-parts", 64,
+                            "--workers", 0, "--log-every", 2, "--resume", "none"])), cwd=CODE).returncode
+    print(f"model smoke test exit code {{smoke}}", flush=True)
+    size = sum(f.stat().st_size for f in output.rglob("*") if f.is_file()) / 2**30
+    print(f"parts {{size:.2f}} GiB in {{(time.time() - began) / 60:.1f}} min", flush=True)
+
+
+main()
+'''
+
+PARTS_TRAIN = r'''
+def main():
+    unpack()
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("parts/shards/*/complete.json")}})
+    if not roots:
+        raise SystemExit("no parts/shards under /kaggle/input: add the amo-parts-generate outputs")
+    run(["nvidia-smi"])
+    command = [sys.executable, "-m", "training.amo.corpus.mixparts", "train", "/kaggle/working/run",
+               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--workers", os.cpu_count() or 2, *PARTS_TRAIN_ARGS]
+    print("$", " ".join(map(str, command)), flush=True)
+    code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
+    print({{0: "training finished; run/model.pt exported",
+           2: "stopped early with run/last.pt saved; push the other parts train kernel to continue"}}
+          .get(code, f"training failed with exit code {{code}}"), flush=True)
+    if code not in (0, 2):
+        raise SystemExit(code)
+
+
+main()
+'''
+
+PARTS_EVALUATE = r'''
+def main():
+    # CPU: family accuracy and part resynthesis distance on the test split (clean vs masked input).
+    unpack()
+    models = sorted(Path("/kaggle/input").rglob("run/model.pt"), key=lambda p: p.stat().st_mtime) \
+        or sorted(Path("/kaggle/input").rglob("run/best.pt"), key=lambda p: p.stat().st_mtime)
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("parts/shards/*/complete.json")}})
+    if not models or not roots:
+        raise SystemExit(f"need an amo-parts-train output and the parts corpus, found {{models}} {{roots}}")
+    build_library()
+    run([sys.executable, "-m", "training.amo.corpus.mixparts", "evaluate", models[-1], "--corpus", *roots,
+         "--parts", PARTS_EVAL_PARTS, "--out", Path("/kaggle/working") / "parts-evaluation.json"], cwd=CODE)
+
+
+main()
+'''
+
+PARTS_STAGE2 = r'''
+def main():
+    # CPU: two-stage decomposition with the part encoder (MIX-DESIGN.md §13) in place of run 3.
+    unpack()
+    found = lambda name: sorted((p for p in Path("/kaggle/input").rglob("run/*.pt") if name in str(p)
+                                 and p.name in ("model.pt", "best.pt")), key=lambda p: (p.name != "model.pt",
+                                                                                         -p.stat().st_mtime))
+    mix, parts = found("mix-train"), found("parts-train")
+    if not mix or not parts:
+        raise SystemExit(f"need an amo-mix-train and an amo-parts-train output, found {{mix}} {{parts}}")
+    build_library()
+    corpus = Path("/tmp/mix/eval-corpus")
+    run([sys.executable, "-m", "training.amo.corpus.mixscene", "build", corpus, "--scenes", MIX_EVAL_SCENES,
+         "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    run([sys.executable, "-m", "training.amo.corpus.mixstage2", "evaluate", corpus, mix[0], "none",
+         "--parts-encoder", parts[0], "--split", "test", "--scenes", MIX_STAGE2_SCENES,
+         "--workers", os.cpu_count() or 4, "--out", Path("/kaggle/working") / "parts-stage2.json"], cwd=CODE)
+
+
+main()
+'''
+
+SEP_GENERATE = r'''
+def main():
+    # CPU: separation-network windows (MIX-DESIGN.md §14) of scenes SEP_FIRST..SEP_FIRST+SEP_SCENES-1.
+    began = time.time()
+    unpack()
+    build_library()
+    output = Path("/kaggle/working/sep")
+    run([sys.executable, "-m", "training.amo.corpus.mixsep", "build", output, "--first", SEP_FIRST,
+         "--scenes", SEP_SCENES, "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    # Smoke-test the model code on a few windows (torch is in the Kaggle image); never fails the job.
+    smoke = subprocess.run(list(map(str, [sys.executable, "-m", "training.amo.corpus.mixsep", "train", "/tmp/sep-smoke",
+                                          "--corpus", output, "--epochs", 1, "--batch-size", 2, "--max-scenes", 8,
+                                          "--workers", 0, "--log-every", 1, "--resume", "none"])), cwd=CODE).returncode
+    print(f"model smoke test exit code {{smoke}}", flush=True)
+    size = sum(f.stat().st_size for f in output.rglob("*") if f.is_file()) / 2**30
+    print(f"sep {{size:.2f}} GiB in {{(time.time() - began) / 60:.1f}} min", flush=True)
+
+
+main()
+'''
+
+SEP_TRAIN = r'''
+def main():
+    unpack()
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
+    if not roots:
+        raise SystemExit("no sep/shards under /kaggle/input: add the amo-sep-generate outputs")
+    run(["nvidia-smi"])
+    command = [sys.executable, "-m", "training.amo.corpus.mixsep", "train", "/kaggle/working/run",
+               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--workers", os.cpu_count() or 2, *SEP_TRAIN_ARGS]
+    print("$", " ".join(map(str, command)), flush=True)
+    code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
+    print({{0: "training finished; run/model.pt exported",
+           2: "stopped early with run/last.pt saved; push the other sep train kernel to continue"}}
+          .get(code, f"training failed with exit code {{code}}"), flush=True)
+    if code not in (0, 2):
+        raise SystemExit(code)
+
+
+main()
+'''
+
+SEP_EVALUATE = r'''
+def main():
+    # CPU: separation network on the test windows, then the two-stage pipeline with it (MIX-DESIGN.md §14).
+    unpack()
+    found = lambda name: sorted((p for p in Path("/kaggle/input").rglob("run/*.pt") if name in str(p)
+                                 and p.name in ("model.pt", "best.pt")), key=lambda p: (p.name != "model.pt",
+                                                                                         -p.stat().st_mtime))
+    sep, mix, parts = found("sep-train"), found("mix-train"), found("parts-train")
+    trans = found("sep-transcribe")
+    with_notes = ["--transcriber", trans[0]] if trans else []
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
+    if not sep or not roots:
+        raise SystemExit(f"need an amo-sep-train output and the sep corpus, found {{sep}} {{roots}}")
+    output = Path("/kaggle/working")
+    run([sys.executable, "-m", "training.amo.corpus.mixsep", "evaluate", sep[0], "--corpus", *roots,
+         "--scenes", SEP_EVAL_SCENES, "--out", output / "separator-evaluation.json", *with_notes], cwd=CODE)
+    if not SEP_EVAL_STAGE2 or not mix or not parts:
+        print("two-stage evaluation off or no mix model / part encoder mounted: skipping it", flush=True)
+        return
+    build_library()
+    corpus = Path("/tmp/mix/eval-corpus")
+    run([sys.executable, "-m", "training.amo.corpus.mixscene", "build", corpus, "--scenes", MIX_EVAL_SCENES,
+         "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
+    run([sys.executable, "-m", "training.amo.corpus.mixstage2", "evaluate", corpus, mix[0], "none",
+         "--parts-encoder", parts[0], "--separator", sep[0], "--split", "test", "--scenes", MIX_STAGE2_SCENES,
+         "--workers", os.cpu_count() or 4, "--out", output / "sep-stage2.json", *with_notes], cwd=CODE)
+
+
+main()
+'''
+
+
 def write_kernel(directory, slug, title, user, source, *, gpu, internet, kernel_sources=()):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "kernel.py").write_text(source, encoding="utf-8")
@@ -319,8 +626,31 @@ def main():
                              "extra arguments after -- then go to mixtrain.py train")
     parser.add_argument("--mix-scenes", type=int, default=100000)
     parser.add_argument("--mix-smoke-scenes", type=int, default=384)
+    parser.add_argument("--mix-eval-scenes", type=int, default=2000,
+                        help="mix-evaluate: rebuild scenes 0..N-1 and score their validation split")
+    parser.add_argument("--mix-eval-resynth", type=int, default=128)
+    parser.add_argument("--mix-stage2-scenes", type=int, default=96)
+    parser.add_argument("--mix-export-scenes", type=int, default=4,
+                        help="mix-export: held-out scenes exported end to end (plus one 16 s scene)")
+    parser.add_argument("--mix-export-lambda", default='{"instrument": 0.01, "note": 0.0005, "fx": 0.0}',
+                        help="mix-export: rescoring λ (mixinfer tune output of run 2)")
+    parser.add_argument("--mix-rescore-scenes", type=int, default=200,
+                        help="mix-rescore: validation scenes to tune the lambdas on, and as many test scenes")
     parser.add_argument("--mix-generate-args", default="",
                         help="extra mixscene build arguments as one string, e.g. '--count-weights 1' (stage S1)")
+    parser.add_argument("--parts", action="store_true",
+                        help="also write the part-encoder kernels (MIX-DESIGN.md §13)")
+    parser.add_argument("--parts-first", type=int, default=200000)
+    parser.add_argument("--parts-scenes", type=int, default=20000, help="scenes per generate kernel")
+    parser.add_argument("--parts-eval-parts", type=int, default=600)
+    parser.add_argument("--sep", action="store_true",
+                        help="also write the separation-network kernels (MIX-DESIGN.md §14)")
+    parser.add_argument("--sep-first", type=int, default=300000)
+    parser.add_argument("--sep-scenes", type=int, default=10000, help="scenes per generate kernel")
+    parser.add_argument("--sep-eval-scenes", type=int, default=300)
+    parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
+    parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--sep-transcriber", action="store_true", help="the evaluation also mounts amo-sep-transcribe")
     parser.add_argument("train_args", nargs=argparse.REMAINDER,
                         help="extra arguments for training.amo.corpus.train after --, e.g. -- --epochs 150")
     args = parser.parse_args()
@@ -363,9 +693,69 @@ def main():
             write_kernel(args.out / f"mix-train-{slug[-1]}", slug, "AMO mix train " + slug[-1].upper(), args.user,
                          mix_common + f"MIX_TRAIN_ARGS = {mix_train_args!r}\n" + (MIX_FIND + MIX_TRAIN).format(),
                          gpu=True, internet=False, kernel_sources=[f"{args.user}/{MIX_GENERATE_SLUG}"])
+        write_kernel(args.out / "mix-evaluate", MIX_EVALUATE_SLUG, "AMO mix evaluate", args.user,
+                     header + common + f"MIX_EVAL_SCENES = {args.mix_eval_scenes}\nMIX_EVAL_RESYNTH = "
+                     f"{args.mix_eval_resynth}\n" + (build_library + MIX_EVALUATE).format(), gpu=False,
+                     internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}"])
+        write_kernel(args.out / "mix-rescore", MIX_RESCORE_SLUG, "AMO mix rescore", args.user,
+                     header + common + f"MIX_EVAL_SCENES = {args.mix_eval_scenes}\nMIX_RESCORE_SCENES = "
+                     f"{args.mix_rescore_scenes}\n" + (build_library + MIX_RESCORE).format(), gpu=False,
+                     internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}"])
+        write_kernel(args.out / "mix-stage2", MIX_STAGE2_SLUG, "AMO mix stage2", args.user,
+                     header + common + f"MIX_EVAL_SCENES = {args.mix_eval_scenes}\nMIX_STAGE2_SCENES = "
+                     f"{args.mix_stage2_scenes}\n" + (build_library + MIX_STAGE2).format(), gpu=False,
+                     internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{TRAIN_SLUGS[0]}"])
+        write_kernel(args.out / "mix-export", MIX_EXPORT_SLUG, "AMO mix export", args.user,
+                     header + common + f"MIX_EXPORT_SCENES = {args.mix_export_scenes}\nMIX_EXPORT_LAMBDA = "
+                     f"{json.loads(args.mix_export_lambda)!r}\n" + (build_library + MIX_EXPORT).format(),
+                     gpu=False, internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}"])
         write_kernel(args.out / "mix-smoke", MIX_SMOKE_SLUG, "AMO mix smoke", args.user,
                      header + common + f"MIX_SCENES = {args.mix_smoke_scenes}\n"
                      + (build_library + MIX_SMOKE).format(), gpu=True, internet=True)
+    if args.parts:
+        for i, slug in enumerate(PARTS_GENERATE_SLUGS):
+            write_kernel(args.out / f"parts-generate-{slug[-1]}", slug, "AMO parts generate " + slug[-1].upper(),
+                         args.user, header + common + f"PARTS_FIRST = {args.parts_first + i * args.parts_scenes}\n"
+                         f"PARTS_SCENES = {args.parts_scenes}\n" + (build_library + PARTS_GENERATE).format(),
+                         gpu=False, internet=True)
+        generated = [f"{args.user}/{slug}" for slug in PARTS_GENERATE_SLUGS]
+        parts_train_args = ["--time-budget-hours", str(args.time_budget_hours), *extra]
+        for slug in PARTS_TRAIN_SLUGS:
+            write_kernel(args.out / f"parts-train-{slug[-1]}", slug, "AMO parts train " + slug[-1].upper(),
+                         args.user, header + common + f"PARTS_TRAIN_ARGS = {parts_train_args!r}\n"
+                         + PARTS_TRAIN.format(), gpu=True, internet=False, kernel_sources=generated)
+        write_kernel(args.out / "parts-evaluate", PARTS_EVALUATE_SLUG, "AMO parts evaluate", args.user,
+                     header + common + f"PARTS_EVAL_PARTS = {args.parts_eval_parts}\n"
+                     + (build_library + PARTS_EVALUATE).format(), gpu=False, internet=True,
+                     kernel_sources=[*generated, f"{args.user}/{PARTS_TRAIN_SLUGS[0]}"])
+        write_kernel(args.out / "parts-stage2", PARTS_STAGE2_SLUG, "AMO parts stage2", args.user,
+                     header + common + f"MIX_EVAL_SCENES = {args.mix_eval_scenes}\nMIX_STAGE2_SCENES = "
+                     f"{args.mix_stage2_scenes}\n" + (build_library + PARTS_STAGE2).format(), gpu=False,
+                     internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}"])
+    if args.sep:
+        for i, slug in enumerate(SEP_GENERATE_SLUGS):
+            write_kernel(args.out / f"sep-generate-{slug[-1]}", slug, "AMO sep generate " + slug[-1].upper(),
+                         args.user, header + common + f"SEP_FIRST = {args.sep_first + i * args.sep_scenes}\n"
+                         f"SEP_SCENES = {args.sep_scenes}\n" + (build_library + SEP_GENERATE).format(),
+                         gpu=False, internet=True)
+        sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS]
+        sep_train_args = ["--time-budget-hours", str(args.time_budget_hours), *extra]
+        for slug in SEP_TRAIN_SLUGS:
+            write_kernel(args.out / f"sep-train-{slug[-1]}", slug, "AMO sep train " + slug[-1].upper(),
+                         args.user, header + common + f"SEP_TRAIN_ARGS = {sep_train_args!r}\n"
+                         + SEP_TRAIN.format(), gpu=True, internet=False, kernel_sources=sep_generated)
+        transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *SEP_TRANSCRIBE_ARGS]
+        write_kernel(args.out / "sep-transcribe", SEP_TRANSCRIBE_SLUG, "AMO sep transcribe", args.user,
+                     header + common + f"SEP_TRAIN_ARGS = {transcribe_args!r}\n" + SEP_TRAIN.format(),
+                     gpu=True, internet=False, kernel_sources=sep_generated)
+        write_kernel(args.out / "sep-evaluate", SEP_EVALUATE_SLUG, "AMO sep evaluate", args.user,
+                     header + common + f"SEP_EVAL_SCENES = {args.sep_eval_scenes}\n"
+                     f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\nMIX_EVAL_SCENES = "
+                     f"{args.mix_eval_scenes}\nMIX_STAGE2_SCENES = {args.mix_stage2_scenes}\n"
+                     + (build_library + SEP_EVALUATE).format(), gpu=False, internet=True,
+                     kernel_sources=[*sep_generated, f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_eval_slot]}",
+                                     f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}",
+                                     *([f"{args.user}/{SEP_TRANSCRIBE_SLUG}"] if args.sep_transcriber else [])])
     size = len(header) / 1024
     print(f"wrote {args.out} (embedded code {size:.0f} KiB, commit {commit()})")
 

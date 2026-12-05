@@ -212,4 +212,177 @@ $$
 - **训练**：每个样本 30% 用自动 token + L0 目标，其余随机选一个层级，数量 token = 该层级的乐器数。Hungarian 匹配代价 = 结构族 CE + stem L1 + 2 × (1 − onset Dice)。损失权重见 `DEFAULT_WEIGHTS`，可用 `--loss-weights` 覆盖。
 - **评估**：`mixtrain evaluate` 对每个场景跑自动和三种指定数量，解码、原生渲染，报告重渲染距离中位数、自动数量准确率，以及 echo 场景里自动数量等于 L0 的比例（§6 的 echo 指标，λ 调参用）。
 - **Kaggle**：`make_kernels.py --mix` 写出 `mix-generate`（CPU，生成场景语料，`--mix-generate-args "--count-weights 1"` 可只生成单乐器）、`mix-train-a/-b`（T4，轮流续训：`kaggle_push.py mix-train build/kaggle`）和 `mix-smoke`（384 个场景的端到端检查：生成 → 训练 2 epoch → 续训 1 epoch → 重渲染评估）。冒烟测试 2026-11-06 在 T4 上通过。
-- 尚未实现：介于层级之间的手动数量标签（离线搜索）、推理时多候选重打分（§5 第 3–4 步）、λ 调参、导出 MIDI / preset 文件夹给 AMO Centre。
+- 尚未实现：介于层级之间的手动数量标签（离线搜索）、导出 MIDI / preset 文件夹给 AMO Centre。推理时多候选重打分和 λ 调参见 §11。
+
+## 11. 推理时重打分与 λ 调参（`mixinfer.py`）
+
+10 万场景的模型（2026-11-08）把重渲染距离从 2.71 降到 1.39，但带 FX 型 echo 的场景只有 34% 被解释成一件乐器：网络倾向于把每个 echo tap 当成独立乐器。按 §2，这一步不应该交给网络，而由目标函数 $\mathcal J$ 在候选里决定。
+
+**候选。** 自动模式：取数量头概率最高的 3 个 $K$，每个 $K$ 解码前 $K$ 个槽；手动模式 $K$：用数量 token $K, K+1, K+2$ 解码，再经合并或丢掉最弱的槽，回到恰好 $K$ 个乐器。
+
+**echo 合并。** 对两件乐器 $A$（先发声）和 $B$，在音符对上投票找平移 $(\Delta t, \Delta p)$，要求 $B$ 至少 60% 的音符满足 $t_b = t_a + \Delta t \pm 30\,\text{ms}$ 且 $p_b = p_a + \Delta p$，并且主层结构族相同（不同音色同节奏是真实的两件乐器，§2 的定义）。同一个 $A$ 的多个跟随者若满足 $\Delta t_j \approx j\,d$、$\Delta p_j = j\,\tau$（$j \le 3$），就合成 $A$ 的 note echo：taps $=\max j$，delay $d$，transpose $\tau$，decay $=\big(\prod_j g_j/g_A\big)^{1/\sum j}$ 的几何平均（夹到 $[0.35, 0.75]$）。每合并一组产生一个新候选，所以中间状态也参与打分。在真值 L2 分解上，合并后 97% 的场景恰好回到 L1 数量，渲染距离不变（$|\Delta D| < 10^{-3}$），音符数下降。
+
+**打分。** 每个候选用原生 DSP 渲染，
+$$
+\mathcal J(S) = D + \lambda_I K + \lambda_N N + \lambda_F (F + B),
+$$
+$N$ 是存下来的音符数（echo tap 不存音符，这正是合并更便宜的原因），$F$ 是插入效果数加 note echo 数，$B$ 是总线效果数。手动模式去掉 $\lambda_I K$ 项，只在恰好 $K$ 件乐器的候选里选。
+
+**调参。** 每个候选的 $(D, K, N, F, B)$ 只算一次并缓存，λ 在网格上离线搜索（验证集 200 场景）：先尽量达到 echo 场景自动数量 = L0 的比例 ≥ 90%，再最大化整体自动数量准确率，最后取更小的中位 $D$。在测试集 200 场景上报告，并单独报告“不同音色叠奏”场景的数量准确率和过度合并率，确保没有把真实的第二件乐器合并掉。Kaggle CPU 任务：`make_kernels.py --mix` 生成的 `amo-mix-rescore`。
+
+## 12. 两段式：分轨 + 单乐器编码器（Sinin 2026-11-12 选定）
+
+**为什么。** §11 的重打分没起作用，原因是每件乐器的音色参数接近瞎猜（u1 误差 0.227，瞎猜 0.25），整体重渲染距离 $D\approx1.4$，远大于不同候选之间的差别，$\mathcal J$ 没有依据。单乐器编码器（run 3）在单音上的重渲染距离中位数是 0.18，它已经学会了音色；混音模型擅长的是结构、数量和音符。两段式把两件事分开。
+
+**流程。** 输入混音 $x$（STFT 记作 $X(t,f)$）：
+
+1. 混音模型给出 $K$ 个槽：音符 $N_k$、粗分轨能量 $\hat P_k(t,b)=10^{\hat s_k(t,b)}$（64 个对数频带，hop 2048）、总线 FX。
+2. **分轨（软掩码）。** 把 $\hat P_k$ 在时间上插值到 STFT 帧、在频率上按频带展开到每个 bin，取
+$$
+M_k(t,f)=\frac{\hat P_k(t,b(f))}{\sum_j \hat P_j(t,b(f))+\varepsilon},\qquad y_k=\mathrm{iSTFT}\big(M_k\,X\big),
+$$
+两个声道用同一个掩码。$\sum_k M_k = 1$，所以 $\sum_k y_k = x$。
+3. **参考音。** 在 $N_k$ 里选最多 3 个“干净”的音：音高在编码器训练范围 34–69 内优先，到同一槽下一个音的间隔最长。每个参考音截取 $[t_0-5\,\text{ms},\ t_0+\min(2.4\,\text{s},\ \text{间隔})]$，不足 1.2 s 补零，音高和力度取自 $N_k$，note-off 取音长夹到 $[0.32, 0.62]$ s（编码器训练时的范围）。
+4. **编码与挑选。** 每个参考音给编码器猜一次（最好的参考音再加第二候选结构族），得到至多 4 个候选构造 $c$。每个候选用该槽完整的音符 $N_k$ 渲染，增益按 RMS 对齐到 $y_k$，选分轨距离 $D_k(c)=D\big(y_k, g\,r(c,N_k)\big)$ 最小的。
+5. **组装。** 每个槽是一件乐器：构造 $c_k^\*$、增益 $g_k$、音符 $N_k$；保留混音模型预测的时间类效果（插入 echo、note echo），其余静态音色效果已被编码器吸收进构造，不再叠加。总线 FX 用混音模型的预测。整体渲染后算 $D(x,\hat x)$，然后再走 §11 的重打分。
+
+**先测上限（oracle）。** 用真值 L2 原子分轨（每层每个 echo tap 一轨，带插入 FX 和增益）和真值音符代替第 1–2 步，只测第 3–5 步：如果这时整体 $D$ 仍然接近 1.4，说明编码器在多音乐句上不够用，两段式不值得继续；如果明显降低（目标 < 0.8），再接上真实的分轨。同时报告“真实分轨 + 混音模型自己的音色参数（增益重估）”作为对照，分清改进来自编码器还是来自增益重估。
+
+**已知限制。** 64 个频带的掩码分不开同一频带里重叠的两个和声；编码器只认识 24 个乐器结构族、单音、34–69 的音高范围，超出范围的音会更差；插入 FX 里的滤波和失真被编码器近似吸收，导出时不再是单独的 FX 节点。
+
+## 13. 分轨编码器（Sinin 2026-11-12 选定）
+
+**为什么。** §12 的上限测试里，就算给 run 3 编码器一个干净的、和它训练格式一样的单音，结构族也只猜对 31%（它自己的测试集上是 87%），分轨距离 1.19；而真值构造对同一分轨的距离只有 0.125。所以瓶颈是分布不匹配：混音场景里的乐器带插入效果（滤波、失真、phaser、FIR、echo），音域 24–88，参数 $u$ 均匀采样，演奏的是整段乐句。分轨编码器直接在同一个生成器产出的“单件乐器乐句”上训练。
+
+**一个样本 = 一个 L2 原子。** 原子是一件乐器的一层的一个 echo tap（§3.3），它的标签是 `level_units(scene, "L2")` 里对应的单元：结构族 $f$、坐标 $u\in[0,1]^{64}$（只监督 `used_dims(f)`）、插入效果集合和参数。层的移调已折进音符，所以构造本身不带移调。
+
+**输入。** 分轨 $y$ 的 Mid/Side 对数频带谱（128 + 32 个频带，hop 1024，最多 188 帧，相对分轨自身的 RMS），加上该原子的钢琴卷帘（起音、持续、力度三个通道，85 个音高），两者逐帧拼接。音符是输入，不是输出：推理时来自混音模型，训练时用真值并加扰动（起音 ±20 ms，力度 ±0.1，以 10% 的概率删掉或多出一个音）。
+
+**分轨的两种来源（数据增强）。** 40% 的样本用干净的原子分轨；60% 用 §12 的软掩码从混音里分出来、掩码用真值频带能量。这样模型见过掩码分轨带来的泄漏和空洞，推理时混音模型给出的掩码只会更差，所以训练里再以 50% 的概率给真值频带能量加 $\mathcal N(0, 0.3)$ 的对数噪声。
+
+**模型。** 钢琴卷帘（起音、持续、力度 × 85 个音高，hop 1024）投影到 64 维后和频带特征拼接，线性投影到 256 维，2 个步长为 2 的一维卷积块（189 帧 → 48 个 token），4 层 Transformer，注意力池化，然后四个头：结构族（24 类）、每个结构族一组 64 维 $u$（sigmoid，取真值族那一组算损失，推理时取预测族）、插入效果存在（7 个，BCE）、插入效果参数（只在存在时算 L1）。约 5M 参数。
+
+**损失。**
+$$
+L = \mathrm{CE}(f) + 2\,\overline{|u-\hat u|}_{\text{used}(f)} + 0.5\,\mathrm{BCE}(\text{fx}) + 0.5\,\overline{|v-\hat v|}_{\text{present}}
+$$
+
+**数据量。** 每个场景平均约 4 个原子。生成 4 万个场景（索引从 200000 起，和评估语料 0–1999 不重叠），约 16 万个样本，特征 fp16 约 60 KB/样本，共约 9 GB，分两个 Kaggle CPU 任务各 2 万场景。
+
+**评估。** 在测试集原子上：结构族准确率；把预测（取前两个结构族）重建成构造，用真值音符渲染，和干净分轨比距离 $D$，分干净 / 掩码两种输入报告。最后接回 §12 的 `mixstage2`，替换 run 3 编码器，报告上限（真值分轨 + 真值音符）和真实流程的整体距离，和混音模型单独的 1.51 比。
+
+**实现。** `training/amo/corpus/mixparts.py`：`build`（每个分片存 `features.npy` [n, 189, 160] fp16 和 `parts.jsonl`：场景、原子、划分、来源、标签、音符）、`train`（和 `mixtrain` 一样可续训：`last.pt` / `best.pt` / `progress.json`，时间预算到了退出码 2，早停后导出 `model.pt`）、`evaluate`。训练时音符加抖动（±20 ms、力度 ±0.1、10% 删一个音、10% 加一个音），模拟混音模型的音符误差。Kaggle：`make_kernels.py --parts` 写出 `amo-parts-generate-a/b`（CPU，场景 200000–219999 和 220000–239999，结尾用 64 个样本跑一次模型冒烟测试）、`amo-parts-train-a/b`（T4，`kaggle_push.py parts-train` 轮流续训）和 `amo-parts-evaluate`（CPU）。
+
+**接回两段式。** `mixstage2 evaluate CORPUS MIX_MODEL none --parts-encoder PARTS_MODEL`：每个分出来的分轨连同它的整段音符直接交给分轨编码器，取前两个结构族；分轨编码器预测的时间效果（echo）和混音模型给的各试一次，按分轨距离选。报告 `oracle_parts`（真值分轨 + 真值音符，上限）和 `two_stage_parts`（真实流程）。Kaggle CPU 任务 `amo-parts-stage2`。
+
+**第一次结果（2026-11-13）。** 训练 75 分钟（T4，第 13 轮最好，早停在第 21 轮），验证集结构族准确率 0.79，插入效果存在准确率 0.93，$u$ 的 MAE 0.21（瞎猜约 0.25，仍然弱）。测试集 600 个原子：干净输入结构族准确率 0.88（前两名 0.98），分轨距离中位数 0.78；掩码输入 0.75（前两名 0.87），0.89。接回两段式（64 个测试场景）：真值分轨 + 真值音符的上限从 run 3 的 1.07 降到 0.81（分轨距离 1.09 → 0.74）；真实流程 1.53，和混音模型单独的 1.51 持平，因为混音模型给的频带能量和音符分出来的分轨离真值很远（分轨距离中位数 2.2）。瓶颈从“每件乐器猜成什么”移到了第一段的分离和音符。
+
+**合成反推细化（2026-11-13）。** 用分轨编码器猜的构造渲染每件乐器（过预测的总线效果），用渲染结果做全分辨率维纳掩码重新分离，再猜一次。64 个测试场景：一轮 1.46（分轨距离 2.20 → 1.72），两轮 1.57（漂移变差）；混音模型单独 1.51。只有一点改善，说明第一段给的音符和能量本身离真值太远，靠迭代救不回来。注意：分轨距离拿总线前的渲染和总线后的分离结果比，总线效果会把它抬高，这也是“真值掩码也有约 2”的原因；全分辨率掩码不能加底噪（任何泄漏都会主导对数谱距离）。
+
+## 14. 分离网络（Sinin 2026-11-13 选定）
+
+**为什么。** §13 的结果把问题分成了两半：第二段（分轨 → 预设）在真值分轨上已经能把整体距离降到 0.81；真实流程停在 1.5，是因为第一段只给每个槽位 64 个频带、每 2048 个采样一帧的粗能量，做出来的掩码在谐波之间、在别的乐器发声的时刻都会漏声。分离网络直接在 STFT 的每个频点上为每个槽位估计掩码，并同时给出这个槽位的音符。
+
+**问题。** 混音 STFT $X(t,f)$（`N_FFT` 2048、hop 512，1025 个频点）。场景里有 $K \le 8$ 个原子（L2，§3），原子 $k$ 单独过总线后的谱是 $S_k(t,f)$，$\sum_k S_k \approx X$（总线有 tanh，不是严格线性；实测对数谱距离 0.08）。网络输出 $N = 8$ 个槽位的掩码 $M_n(t,f) \ge 0$，加一个“剩余”通道 $M_0$，用 softmax 保证
+$$
+\sum_{n=0}^{8} M_n(t,f) = 1 ,\qquad \hat S_n = M_n X ,
+$$
+所以分出来的分轨加起来永远等于混音。槽位没有固定的乐器类别，用 Hungarian 匹配（置换不变训练）：
+$$
+\pi^\ast = \arg\min_\pi \sum_{k=1}^{K} c\big(\hat S_{\pi(k)}, S_k\big), \qquad
+c(\hat S, S) = \overline{\big|\,|\hat S|^{0.3} - |S|^{0.3}\big|} ,
+$$
+没匹配上的槽位目标是 0。0.3 次方压缩让安静的部分也有分量，又不像对数那样被近零的频点主导（§13 末尾：对数谱距离对泄漏极敏感）。
+
+**音符。** 每个槽位再输出一张钢琴卷帘（起音、持续、力度 × 85 个音高，hop 1024），和它的掩码共用同一个槽位特征，所以分轨和音符天然对齐，不再依赖混音模型的音符。损失是 BCE（起音、持续）+ 起音处的力度 L1，按同一个 $\pi^\ast$ 配对。
+
+**数量。** 一个槽位是否有声音 = 它匹配到原子与否，用一个存在概率头（BCE）。自动数量 = 存在概率 > 0.5 的槽位数（L2 层级）；再往 L0 合并（同一件乐器的 echo、叠层）用 §11 的回声合并和 MDL 打分，这一步不变。
+
+**模型（band-split）。** 1025 个频点按“低频窄、高频宽”切成 48 个子带；每个子带的复数谱（实部、虚部，按混音 RMS 归一）经线性层嵌入到 128 维，得到 $[T, 48, 128]$。6 个块，每块先沿时间做双向 GRU（每个子带独立），再沿子带做双向 GRU（每帧独立），残差 + LayerNorm。掩码头：每个子带一个小 MLP，输出 $9 \times$（子带宽度）个 logit，在 9 个通道上做 softmax。槽位特征：用掩码把子带特征加权池化成每个槽位每帧一个 128 维向量，接音符头和存在头。约 8M 参数。
+
+**数据。** 生成器不变（mixscene），每个场景随机取一段 4 秒（$T = 188$ 帧），存混音和每个原子单独过总线后的波形（单声道 Mid，int16），加原子的音符。每场景约 1 MB，2 万个场景约 20 GB，分两个 Kaggle CPU 任务。训练时 50% 的样本做“重混”增广：从两个场景里各取部分原子、随机增益重新相加成新混音（分轨是线性相加的，标签仍然准确），等于把 2 万个场景扩成几乎无限的组合。
+
+**评估。** (1) 每个分轨的 SI-SDR 和 §13 的分轨对数谱距离；(2) 接回 `mixstage2`：分离网络的分轨和音符 → 分轨编码器 → 合成，和混音模型单独的 1.51、上限 0.81 比；(3) 自动数量准确率（L2 层级），以及合并后在回声测试集上的 L0 准确率。
+
+**风险。** 单声道丢了立体声线索（声像不同的乐器更难分），先这样省一半存储，效果不够再加 Side。4 秒片段比完整场景短，推理时按 4 秒窗、2 秒重叠滑动，槽位跨窗口用分轨编码器的嵌入相似度对齐。
+
+**实现。** `training/amo/corpus/mixsep.py`：`build`（每个分片存 `mix.npy` [n, 96000] 和 `stems.npy` [原子数, 96000]，int16，加 `scenes.jsonl`：窗口起点、量化比例、每个原子的音符和结构族）、`train`（和 §13 一样可续训）、`evaluate`（SI-SDR、对数谱距离、L2 数量准确率、音符起音 F1）。推理时整段一次过网络（循环网络，长度不限），掩码在 Mid 上估计、同样乘到 L 和 R 上。`mixstage2 evaluate ... --separator SEP_MODEL --parts-encoder PARTS_MODEL` 报告 `two_stage_sep`（分离网络的分轨和音符 → 分轨编码器）和细化一轮的 `two_stage_sep_refined1`；总线效果暂时仍用混音模型的预测。Kaggle：`make_kernels.py --sep` 写出 `amo-sep-generate-a/b`（CPU，场景 300000–309999 和 310000–319999）、`amo-sep-train-a/b`（T4，`kaggle_push.py sep-train`）、`amo-sep-evaluate`（CPU，两项评估一起做）。
+
+### 14.x Run 1 results (2026-11-15)
+
+amo-sep-train-a: 7.36 M parameters, early stop at epoch 36 (best validation loss 0.315 at epoch 28); the separation term only fell from 0.073 to 0.065 and count accuracy stayed near 0.3.
+
+amo-sep-evaluate v1 (300 test windows): median SI-SDR -14.6 dB per matched slot, median log D 2.39, count accuracy 0.31, note onset F1 0.02. Two-stage with the separator (64 scenes): two_stage_sep 3.53 (refined once 2.93), against network_only 1.51, two_stage_parts 1.53 and oracle_parts 0.81. Run 1 does not separate: -14.6 dB is worse than handing back the mix itself (about -5 dB for four sources). Before more training, evaluate v2 measures the mix-as-estimate baseline, the ideal-ratio-mask ceiling on the same STFT grid and the best of all 8 slots ignoring presence, to tell a pipeline bug from a model that has not learned.
+
+Evaluate v2 diagnostics (same 300 windows): mix as every estimate -12.7 dB, ideal ratio mask 7.7 dB, network -14.6 dB (all 8 slots ignoring presence -16.6 dB). The data and the masking pipeline are sound (the ideal mask reaches 7.7 dB on the same STFT grid); the network has not learned to separate and its masks behave roughly like passing the mix through. Next: an overfit check (amo-sep-train-b, 256 windows, no remix, 300 epochs) to tell an optimisation or loss problem from a capacity or data-difficulty problem.
+
+Overfit check (amo-sep-train-b v1, 256 windows, no remix, 300 epochs, 111 min): presence and piano roll memorise (count accuracy 1.0, roll 0.17) but the separation term only goes 0.073 -> 0.063, the same plateau as run 1. The mask path cannot fit even 256 windows, so this is an optimisation or loss problem, not data difficulty. Suspects: the |S|^0.3 loss (gradient 0.3 m^-0.7 explodes on near-silent bins, and with gradient clipping those bins dominate the update) and fp16 autocast. A/B overfit runs (150 epochs each): amo-sep-train-a v2 with an L1 loss on the complex spectrum relative to the mix level (`--loss-weights '{"kind": "complex"}'`), amo-sep-train-b v2 with the |S|^0.3 loss in fp32 (`--no-amp`). Both now log a matched-slot SI-SDR so the two losses are comparable.
+
+Loss A/B (150 epochs on the same 256 windows): neither fits. Complex-spectrum L1 stalls at 0.132; |S|^0.3 in fp32 goes 0.073 -> 0.064, the same as fp16. Matched-slot SI-SDR falls from -14 dB at initialisation to -27 dB (complex) and -30 dB (fp32), on training and validation alike. So fp16 and the loss form are not the cause. A local check of the stored data shows that the mix is exactly the sum of the stems. The windows hold many very quiet atoms, often 20-35 dB under the mix, and every one of them is a PIT target. A third A/B (100 epochs) keeps only atoms within 12 dB of the mix as targets and sends the rest to the residual channel (`--min-level-db -12`): amo-sep-train-a v3 with the complex loss, amo-sep-train-b v3 with |S|^0.3.
+
+Quiet-atom test (100 epochs, `--min-level-db -12`, at most about 3 targets per window): still no fit. SI-SDR starts at -3 dB, which is what uniform masks give, and falls to -22 dB (complex loss) and -17 dB (|S|^0.3). Over the same epochs count accuracy climbs to 0.86-0.98. So the masks get actively worse while the presence and roll heads learn. Diagnosis: the slot features pool band features with the masks as attention weights, so the roll and presence losses (piano-roll BCE with onset weight 30) backpropagate into the masks and bend them into whatever helps those heads, overpowering the separation loss. Fix (commit 2d2eacd): the pooling uses `masks.detach()`. Re-test: amo-sep-train-a v4 (complex, -12 dB), amo-sep-train-b v4 (|S|^0.3, all atoms).
+
+Debug probes (amo-sep-debug, `mixsep_debug.py`, one fixed batch of 4 windows, fp32, roll and presence weights 0). Ideal masks score 34-44 dB SI-SDR with a near-zero loss, so the targets, matching and metric are correct. Free masks optimised directly fit to 28-46 dB under both losses. The network fits the same batch: 27.6 dB (complex, -12 dB atoms), 18.5 dB (complex, all atoms), 3.8 dB / 14.3 dB with |S|^0.3. The complex loss fits faster. So the loss path is sound, and in training something else steers the trunk. Detaching the masks alone was not enough, because the roll/presence losses still trained the shared band features through the pooling. Commit 9e51dc5 also detaches the band features, so those heads train only the slot GRU and their own layers. Re-test (100 epochs, 256 windows, all atoms, complex loss): amo-sep-train-a v5 with roll/presence weights 0, and amo-sep-train-b v5 with the normal weights and the detach.
+
+Training-loop probes (amo-sep-debug v2, complex loss, roll 0, 400 steps). With 4 windows the network fits whether AMP is on or off: 19.3 dB, and the two curves are identical. With 64 windows (batch 8) it does not fit: SI-SDR goes from -10 to -21 dB, again identical with and without AMP. So AMP, the loss form and the roll/presence heads are all cleared. The failure is 8-slot PIT itself. With more than a handful of windows the slots settle into a degenerate split, for example each slot taking a frequency region. Hungarian matching then pairs atoms with whichever slot overlaps them most, and the matched estimate ends up worse than the mix.
+
+### 14.y One-and-rest extraction (replaces 8-slot PIT)
+
+The network extracts one atom at a time. Channel 1 is "one", channel 0 is "the rest", and the other channels are trained to stay silent. Loss (one-and-rest PIT, Takahashi et al. 2019):
+
+  L = min_j [ ||M_1 X - S_j||_1 + ||M_0 X - (X - S_j)||_1 ] / mean|X|,
+
+taken over the present atoms j (complex spectra). The network picks whichever atom it can extract best, so there is no permutation problem. The presence logit of slot 0 predicts whether anything remains after this extraction, which gives the stop signal and therefore the count in auto mode. Fixed-K mode runs exactly K-1 extractions. The roll head of slot 0 predicts the notes of the extracted atom. Inference is recursive: X_0 = mix, then (s_i, X_{i+1}) = net(X_i) until the stop logit says nothing remains (at most 8 steps). Training sees what the recursion sees through sub-mixes (`--subset p`: with probability p, a random subset of the window's atoms, re-summed). Cost: up to 8 forward passes per clip, which is fine offline in AMO Centre. Overfit check (256 windows, 100 epochs, `--subset 0.5`): amo-sep-train-a v6 with the full loss, amo-sep-train-b v6 with roll/presence 0.
+
+One-and-rest overfit v6 (min over all atoms, absolute L1): SI-SDR -40 dB, worse than before. The network extracts nothing and "chooses" the quietest atom: then the "one" error is just that atom's small level and the rest is the mix itself, which is the cheapest answer. The 8-slot run shows the same pathology, because silent outputs paired with quiet atoms are cheap. Fix (commit 0fd0689): only atoms within 3 dB of the loudest are candidates, and the extraction error is divided by the candidate's own level. Overfit re-test: amo-sep-train-a v7 (256 windows, 100 epochs), amo-sep-train-b v7 (64 windows, 200 epochs).
+
+One-and-rest v7 (loudest-first, relative error) fits. With 256 windows, train SI-SDR goes 5.8 -> 11.6 dB and validation peaks at 7.7 dB, against about 4 dB for returning the mix itself, which is what the epoch-0 values show. With 64 windows (200 epochs), train reaches 13 dB and validation falls back below 0 dB: overfitting, as expected with so little data. The stop head stays at the majority class (0.91), so auto mode also stops when the rest is 24 dB under the mix. Inference (commit b57e339) extracts recursively: `Separator.separate(mix, count=None|K)`. Full run 2 (amo-sep-train-a v8, kernels dir kaggle-sep-run2): all windows, `--remix 0.3 --subset 0.5`, orpit loss, 60 epochs, 11 h budget per slot.
+
+Run 2 (amo-sep-train-a v8, 2026-11-16 06:10-17:09Z, about 12.5 min per epoch): it hit the 11 h budget at epoch 52 of 60. Best validation loss 1.230 at epoch 49. Validation SI-SDR of the extracted atom is 8-9 dB for the last 15 epochs (train 15.8 dB). The stop head is still at the majority class (0.93). model.pt is in /mnt/project-files/mix-decomposition/sep-run2/run/. Pushed amo-sep-evaluate v3, which runs the separator metrics plus the two-stage pipeline with recursive extraction on 64 scenes, and amo-sep-train-b v8, which resumes the last 8 epochs.
+
+Run 2 evaluation (amo-sep-evaluate v3, run 2 at epoch 52). On 300 test windows the median SI-SDR over all atoms, quiet ones included, is -5.6 dB. That compares with -12.7 dB for returning the mix and -14.6 dB for run 1. Count accuracy is 0.20, with 1.4 fewer tracks than atoms on average, because quiet atoms are not extracted. Note onset F1 is 0.006, so the roll head produces almost no notes. Its trunk features are detached and the slot GRU alone cannot transcribe. The two-stage pipeline keeps only tracks that have notes, so two_stage_sep failed on 61 of 64 scenes. Resuming for the last 8 epochs (amo-sep-train-b v8) brought validation to 8.6 dB and loss 1.226.
+
+Notes from a dedicated transcriber. The same architecture is trained on single atoms (`--transcriber`: one atom within 12 dB of the loudest, roll loss only, trunk not detached). It reads each separated track; see `Transcriber` and `separate(..)`, which take notes from it, and `mixstage2 --transcriber`. Kernel amo-sep-transcribe v1 (30 epochs). Then amo-sep-evaluate runs from kernels dir kaggle-sep-run3, mounting sep-train-b (run 2 at epoch 60) and the transcriber.
+
+Transcriber v1 (amo-sep-transcribe, 30 epochs on single atoms): the roll loss sat at the prior (0.54-0.555) from epoch 1. Cause: slot features averaged the band features over frequency, so the roll head never learned which band holds the energy, that is, the pitch. This also explains the near-zero note F1 of both separator runs. Fix (commit b79e8b0, `band_pool`): each band keeps a 16-dim summary, the summaries are weighted by the slot mask and concatenated across bands, then projected. Models without `band_pool` in their config, such as the run 2 separator, load as before. The Kaggle weekly GPU quota (30 h) is used up, so the retrain waits. A CPU check runs meanwhile: amo-sep-transcribe-check (200 windows, 40 epochs).
+
+## 15. 导出（AMO Centre “Mix to Presets”，`mixexport.py`）
+
+把 §5 第 5 步落地。输入一个混音 WAV（任意长度、任意采样率，转成 24 kHz 立体声、峰值归一），输出一个文件夹：
+
+| 文件 | 内容 |
+|---|---|
+| `01 <结构族>.amo.json` … | 每个乐器一个复音 instrument 预设（voice_indexed，8 复音），包含全部 layer、insert FX，乐器增益写进 outputMix |
+| `01 <结构族>.mid` … | 该乐器的音符，SMF format 1，120 BPM（1 s = 960 tick），通道 1 |
+| `bus.amo.json` | 总线 FX 链作为 FX 预设（`preferred_mode` 1，`performance.mode` = fx，`tail_seconds` 由混响 T60 / 回声反馈估计）；无总线 FX 时不写 |
+| `report.json` | 每个乐器的结构族、移调、insert FX、note echo、增益、音符数、警告；每个窗口的来源（网络 / 重打分、候选数、选中的 K/N/F/B/D） |
+| `preview.wav`、`01.preview.wav` …（`--preview`） | 解码场景的整体渲染和每个乐器单独的渲染，`report.json` 里给出与输入的对数谱距离 $D$ |
+
+**数量。** `--count auto`：网络的数量头；`--rescore` 时按 §11 的 $\mathcal J$ 在候选里选（λ 用 run 2 调好的值）。`--count N`：恰好 N 个乐器（§2 的约束目标）。
+
+**音高回声。** 一个带 note echo 的乐器始终是一个乐器、一个预设。运行时还没有 note-echo 原语（§8），所以默认把回声 tap 作为额外音符写进 `.mid`（力度乘 decay^tap），`report.json` 和预设的 `authoring.note_echo` 记录参数；`--echo-metadata-only` 则只写原始音符。将来有了原语，预设里直接带回声，MIDI 只留原始音符。
+
+**长曲目。** 切成 ≤ 8 s 的窗（训练场景的最长长度），末尾不足 1 s 时把最后两窗平分（每窗仍 ≤ 8 s，网络输入按语料方式补齐到 376 帧）。每窗独立分解；相邻窗之间按预设距离做匈牙利匹配：
+
+$$c(a,b) = [\text{family}_a \ne \text{family}_b] + \overline{|u_a - u_b|} + 0.3\,[\text{层数不同}] + 0.02\,|g_a - g_b|_{\text{dB}}$$
+
+$c \le 1.5$ 视为同一乐器（固定 K 时总是连接），否则新开一个乐器，超过 8 个时并入最近的。音符按窗口偏移拼接，预设取该乐器最响（增益 + 音符数）那一窗的构造。总线链取各窗中最常见的那种。v1 不做跨窗边界上的音符缝合（跨边界的长音会被截成两段）。
+
+**已知限制。**
+- 乐器构造来自混音模型的 24 族解码（network-only，测试集中位距离 1.51）；两段式（分离 + 单乐器编码器）就绪后换成它，导出格式不变。
+- 预设在 48 kHz 编译校验；`playable()` 不通过（空闲 voice 或低音不发声）时只写警告，不换族。
+- 采样数表示的延迟（合唱、梳状、回声、混响）按 24 kHz 拟合，宿主采样率不同时时长会按比例变化；需要运行时把这些参数改成秒或按采样率换算（另开任务）。
+
+**验证。** `training/tests/test_amo_mixexport.py`（MIDI 往返、回声 tap、分窗、跨窗连接、文件夹内容）；Kaggle CPU 内核 `amo-mix-export` 在测试集场景上端到端跑 auto / 重打分 / 固定 K，外加一个 16 s 场景检查跨窗连接。
+
+**实测（2026-11-17，`amo-mix-export` v2，run 2 混音模型，CPU）。** 5 个测试场景 × 3 种模式全部导出成功，0 个报错、0 个警告，所有预设通过原生编译。
+
+| 场景 | 真实 K | auto | 重打分 | 固定 K | D（auto / 重打分 / 固定） |
+|---|---|---|---|---|---|
+| 7 | 2 | 2 | 3 | 2 | 1.51 / 1.48 / 1.74 |
+| 59（含音高回声） | 4 | 5 | 5 | 4 | 1.52 / 1.52 / 1.50 |
+| 61 | 1 | 1 | 1 | 1 | 2.68 / 2.68 / 2.59 |
+| 78 | 2 | 2 | 2 | 2 | 2.13 / 2.13 / 2.25 |
+| 7×2（16 s，两窗） | 2 | 2 | 4 | 2 | 1.49 / 1.46 / 1.73 |
+
+导出链路本身没问题；质量就是混音模型的质量（结构族常猜错，比如 59 的回声乐器没被识别成 note echo，而是多出一个乐器）。16 s 场景两窗的乐器被正确连成 2 条轨。下一步质量提升来自两段式（分离 + 转录器 + 单乐器编码器），导出格式不变。结果在 `/mnt/project-files/mix-decomposition/export-check/`。

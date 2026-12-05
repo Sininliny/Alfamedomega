@@ -62,23 +62,46 @@ ROLL = len(T.ROLL_CHANNELS)
 
 
 def load_corpus(root):
-    """All scenes of a mixscene corpus: features in memory (fp16), specs as dicts."""
+    """All scenes of a mixscene corpus: features as read-only memory maps, specs as dicts.
+
+    The first load writes ``cache/mix.npy`` and ``cache/stems.npy`` next to the shards
+    (fp16, about 220 KB per scene), so a 100k-scene corpus does not have to fit in RAM.
+    """
     root = Path(root)
-    mixes, frames, stems, levels, scenes = [], [], [], [], []
-    for shard in sorted((root / "shards").iterdir()):
-        if not (shard / "complete.json").exists():
-            continue
-        data = np.load(shard / "scenes.npz")
-        mixes.append(data["mix"])
-        frames.append(data["frames"])
-        stems.append(data["stems"])
-        levels.append(data["atom_levels"])
+    shards = [s for s in sorted((root / "shards").iterdir()) if (s / "complete.json").exists()]
+    if not shards:
+        raise SystemExit(f"no complete shards under {root / 'shards'}")
+    cache = root / "cache"
+    names = [s.name for s in shards]
+    manifest = cache / "manifest.json"
+    if not (manifest.exists() and json.loads(manifest.read_text()) == names):
+        cache.mkdir(exist_ok=True)
+        sizes = [len(np.load(s / "scenes.npz")["frames"]) for s in shards]
+        total = sum(sizes)
+        mix = np.lib.format.open_memmap(cache / "mix.npy", "w+", np.float16, (total, FRAMES, FEATURES))
+        stems = np.lib.format.open_memmap(cache / "stems.npy", "w+", np.float16,
+                                          (total, SLOTS, STEM_FRAMES, mixscene.STEM_BANDS))
+        frames, levels, row = [], [], 0
+        for shard, size in zip(shards, sizes):
+            data = np.load(shard / "scenes.npz")
+            mix[row:row + size] = data["mix"]
+            stems[row:row + size] = data["stems"]
+            frames.append(data["frames"])
+            levels.append(data["atom_levels"])
+            row += size
+        mix.flush()
+        stems.flush()
+        del mix, stems
+        np.save(cache / "frames.npy", np.concatenate(frames))
+        np.save(cache / "atom_levels.npy", np.concatenate(levels))
+        manifest.write_text(json.dumps(names))
+    scenes = []
+    for shard in shards:
         with open(shard / "scenes.jsonl", encoding="utf-8") as stream:
             scenes += [json.loads(line) for line in stream]
-    if not scenes:
-        raise SystemExit(f"no complete shards under {root / 'shards'}")
-    return {"mix": np.concatenate(mixes), "frames": np.concatenate(frames),
-            "stems": np.concatenate(stems), "atom_levels": np.concatenate(levels), "scenes": scenes}
+    return {"mix": np.load(cache / "mix.npy", mmap_mode="r"), "frames": np.load(cache / "frames.npy"),
+            "stems": np.load(cache / "stems.npy", mmap_mode="r"),
+            "atom_levels": np.load(cache / "atom_levels.npy"), "scenes": scenes}
 
 
 def split_indices(corpus, split):
@@ -329,8 +352,11 @@ def compute_losses(out, batch, weights):
     return total, {k: float(v.detach()) for k, v in losses.items()}, metrics
 
 
-DEFAULT_WEIGHTS = {"onset_pos": 30.0, "u1": 2.0, "u2": 1.0, "family2": 0.5, "transpose2": 0.3,
-                   "sustain": 0.5, "velocity": 0.3, "timing": 0.5, "stem": 0.5, "count": 0.5}
+# Run 1 (20k scenes): the small categorical heads (echo taps/transpose, layer transpose, count)
+# overfit first and stopped training while family/notes/stems still improved, so they weigh less.
+DEFAULT_WEIGHTS = {"onset_pos": 30.0, "u1": 2.0, "u2": 1.0, "family2": 0.5, "transpose2": 0.2,
+                   "sustain": 0.5, "velocity": 0.3, "timing": 0.5, "stem": 0.5, "count": 0.3,
+                   "echo_values": 0.2}
 
 
 # ----------------------------------------------------------------------- training
@@ -501,23 +527,33 @@ def train(args):
 def load_model(path, device="cpu"):
     import torch
     package = torch.load(path, map_location=device, weights_only=False)
-    if package.get("schema") != MODEL_SCHEMA:
-        raise ValueError(f"{path} is not an {MODEL_SCHEMA} model")
+    if package.get("schema") not in (MODEL_SCHEMA, CHECKPOINT_SCHEMA):  # best.pt of an unfinished run also works
+        raise ValueError(f"{path} is not an {MODEL_SCHEMA} model or {CHECKPOINT_SCHEMA} checkpoint")
     model = build_model(package["config"]).to(device)
     model.load_state_dict(package["model"])
     model.eval()
     return model
 
 
-def predict(model, mix_features, frames, count=0):
-    """Slot predictions (numpy) for one scene; ``count`` 0 = auto, else exactly ``count`` slots."""
+def forward(model, mix_features, frames, count=0):
+    """Raw network outputs for one scene and one count token (0 = auto)."""
     import torch
     device = next(model.parameters()).device
     with torch.no_grad():
-        out = model(torch.from_numpy(mix_features[None].astype(np.float32)).to(device),
-                    torch.tensor([frames], device=device), torch.tensor([count], device=device))
+        return model(torch.from_numpy(mix_features[None].astype(np.float32)).to(device),
+                     torch.tensor([frames], device=device), torch.tensor([count], device=device))
+
+
+def count_probabilities(out):
+    """Auto-mode instrument count distribution: index k-1 holds P(K = k)."""
+    import torch
+    return torch.softmax(out["count"][0].float(), -1).cpu().numpy()
+
+
+def slot_units(out, frames, k):
+    """The ``k`` most likely slots (numpy, probabilities applied), most likely first; and the bus."""
+    import torch
     exists = torch.sigmoid(out["exists"][0]).cpu().numpy()
-    k = count if count else int(out["count"][0].argmax()) + 1
     order = list(np.argsort(-exists)[:k])
     units = []
     for s in order:
@@ -533,10 +569,18 @@ def predict(model, mix_features, frames, count=0):
             "insert_values": sig("insert_values"), "echo_present": float(sig("echo_present")),
             "echo_taps": int(out["echo_taps"][0, s].argmax()),
             "echo_transpose": int(out["echo_transpose"][0, s].argmax()), "echo_values": sig("echo_values"),
-            "gain": float(sig("gain")), "roll": roll, "exists": float(exists[s])})
+            "gain": float(sig("gain")), "roll": roll, "exists": float(exists[s]),
+            "stem": out["stem"][0, s].float().cpu().numpy() if "stem" in out else None})
     bus_present = torch.sigmoid(out["bus_present"][0].float()).cpu().numpy()
     bus_values = torch.sigmoid(out["bus_values"][0].float()).cpu().numpy()
     return units, bus_present, bus_values
+
+
+def predict(model, mix_features, frames, count=0):
+    """Slot predictions (numpy) for one scene; ``count`` 0 = auto, else exactly ``count`` slots."""
+    out = forward(model, mix_features, frames, count)
+    k = count if count else int(out["count"][0].argmax()) + 1
+    return slot_units(out, frames, k)
 
 
 def evaluate(args):
@@ -619,7 +663,7 @@ def parse(argv=None):
     t.add_argument("--val-batches", type=int, default=0, help="0 = whole validation split")
     t.add_argument("--checkpoint-minutes", type=float, default=20.0)
     t.add_argument("--time-budget-hours", type=float)
-    t.add_argument("--patience", type=int, default=8)
+    t.add_argument("--patience", type=int, default=15)
     t.add_argument("--resume", default="auto")
     t.add_argument("--resume-search", nargs="*")
     t.add_argument("--no-amp", action="store_true")
