@@ -1,8 +1,7 @@
 # AMO tensor learning and execution
 
 This independent package supplies validated training data, executable reference
-learners, model export and native DSP rendering. The legacy trainer remains
-available. The reference models are small controlled experiments, not models
+learners, model export and native DSP rendering. The reference models are small controlled experiments, not models
 pretrained on the history of digital audio.
 
 `WavExample` contains two separate supervision targets:
@@ -121,9 +120,7 @@ alfa-cc amo --repository C:/source/code/Alfamedomega train-runtime EVENTS_MANIFE
 alfa-cc amo --repository C:/source/code/Alfamedomega import-wav MODEL WAV TEMPLATE BOUNDS OUTPUT --head primary_canonical --mask-threshold 0.5 --sample-rate 48000
 ```
 
-Those paths are explicit command arguments. AMO commands do not initialize the
-legacy model store. Existing top-level `train` and `export` retain their legacy
-workflow and compatibility and are labeled accordingly in command help.
+Those paths are explicit command arguments.
 
 Fixture dimensions, weights and capacities are test choices, not product tiers.
 The smoke output includes learned compiler JSON, DSP-rendered WAV, model package

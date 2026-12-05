@@ -13,16 +13,8 @@ from .assimilate.harvest import create_assimilation_job, create_scan_job, host_f
 from .assimilate.plans import DENSITIES, custom_density, estimate
 from .context import Context
 from .jobs import SUCCEEDED
-from .models import ModelStoreError, model_bytes
 from .preference import CATEGORIES, create_batch_job, reset_learning
 from .settings import Settings
-from .tiers import STAGES, TIERS
-from .training import (TrainSpec, check_environment, create_export_job, create_training_job,
-                       write_colab_notebook)
-
-
-def _mb(n: int) -> str:
-    return f"{n / 1e6:.1f} MB"
 
 
 def _run_job(ctx: Context, job: dict, quiet: bool = False) -> int:
@@ -37,9 +29,8 @@ def _run_job(ctx: Context, job: dict, quiet: bool = False) -> int:
 # ---------------------------------------------------------------------- commands
 
 def cmd_info(ctx: Context, a) -> int:
-    env = check_environment(ctx.python, ctx.script)
-    print(json.dumps({"version": __version__, "home": str(ctx.home), "models_dir": str(ctx.models_dir),
-                      "runs_dir": str(ctx.runs_dir), "training": env,
+    print(json.dumps({"version": __version__, "home": str(ctx.home), "runs_dir": str(ctx.runs_dir),
+                      "training_python": ctx.python,
                       "preference_learner": ctx.settings.resolved_preference_learner() or None}, indent=2))
     return 0
 
@@ -56,64 +47,6 @@ def cmd_settings(ctx: Context, a) -> int:
         ctx.save_settings()
     print(json.dumps(asdict(ctx.settings), indent=2))
     return 0
-
-
-def cmd_models(ctx: Context, a) -> int:
-    store = ctx.store
-    if a.action == "list":
-        man = store.manifest()
-        print(f"Models folder: {store.root}   default tier: {man['default_tier']}")
-        if not man["models"]:
-            print("  (no models installed)")
-        for m in man["models"]:
-            print(f"  {m['folder']:<20} {_mb(model_bytes(m)):>10}  {len(m['files'])} files  "
-                  f"installed {m.get('installed_at', '?')}  {m.get('notes', '')}")
-    elif a.action == "verify":
-        bad = 0
-        for r in store.verify(a.id):
-            print(f"  {r.model_id:<20} {'ok' if r.ok else 'FAILED: ' + '; '.join(r.problems)}")
-            bad += not r.ok
-        return 1 if bad else 0
-    elif a.action == "import":
-        for e in store.import_any(Path(a.path), version=a.version, notes=a.notes or "", replace=a.replace):
-            print(f"installed {e['folder']} ({_mb(e['bytes'])}) into {store.root}")
-    elif a.action == "export":
-        print(f"wrote {store.export_bundle(a.id, Path(a.dest))}")
-    elif a.action == "remove":
-        store.remove(a.id)
-        print(f"removed {a.id}")
-    elif a.action == "default":
-        store.set_default_tier(a.tier)
-        print(f"default tier is now {a.tier}")
-    return 0
-
-
-def _spec(a) -> TrainSpec:
-    return TrainSpec(tier=a.tier, stage=a.stage, steps=a.steps, batch=a.batch, accum=a.accum,
-                     clip=a.clip, lr=a.lr, init=a.init or "", teacher=a.teacher or "",
-                     data=a.data or "", seed=a.seed, device=a.device or "", smoke=a.smoke,
-                     export=not a.no_export, install=not (a.no_install or a.no_export),
-                     version=a.version or "", int8=a.int8)
-
-
-def cmd_train(ctx: Context, a) -> int:
-    spec = _spec(a)
-    if a.colab:
-        spec.validate()
-        if not ctx.script:
-            print("training script not found; set training_script", file=sys.stderr)
-            return 2
-        print(f"wrote {write_colab_notebook(spec, ctx.script, Path(a.colab))}")
-        return 0
-    job = create_training_job(ctx.jobs, spec, ctx.python, ctx.script, ctx.runs_dir, ctx.models_dir)
-    return _run_job(ctx, job, a.quiet)
-
-
-def cmd_export(ctx: Context, a) -> int:
-    job = create_export_job(ctx.jobs, a.tier, a.ckpt or "", ctx.python, ctx.script, ctx.runs_dir,
-                            ctx.models_dir, version=a.version or "", int8=a.int8,
-                            install=not a.no_install)
-    return _run_job(ctx, job, a.quiet)
 
 
 def cmd_pref(ctx: Context, a) -> int:
@@ -294,11 +227,11 @@ def cmd_amo(ctx, a) -> int:
     print(json.dumps(result, indent=2))
     return 0
 
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="alfa-cc", description="Alfamedomega control center")
     ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("--home", help="control center data folder (default: per-user app data)")
-    ap.add_argument("--models-dir", help="Models folder (default: the shared system folder)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     amo = sub.add_parser("amo", aliases=["aom"], help="tensor compiler training, native runtime models and editable WAV import")  # "aom": pre-rename spelling, rename-compat
@@ -353,56 +286,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("settings", help="show or change settings")
     s.add_argument("--set", action="append", metavar="KEY=VALUE")
     s.set_defaults(fn=cmd_settings)
-
-    m = sub.add_parser("models", help="installed model weights")
-    msub = m.add_subparsers(dest="action", required=True)
-    msub.add_parser("list")
-    v = msub.add_parser("verify")
-    v.add_argument("id", nargs="?")
-    i = msub.add_parser("import", help="install a .alfamodel bundle, an export folder or a zipped export")
-    i.add_argument("path")
-    i.add_argument("--version", help="MAJOR.MINOR.PATCH (default: next patch for the tier)")
-    i.add_argument("--notes")
-    i.add_argument("--replace", action="store_true")
-    e = msub.add_parser("export", help="pack an installed model into a .alfamodel bundle")
-    e.add_argument("id")
-    e.add_argument("dest")
-    r = msub.add_parser("remove")
-    r.add_argument("id")
-    d = msub.add_parser("default")
-    d.add_argument("tier", choices=list(TIERS))
-    m.set_defaults(fn=cmd_models)
-
-    t = sub.add_parser("train", help="legacy method-vector training, or write its Colab notebook")
-    t.add_argument("--tier", default="lite", choices=list(TIERS))
-    t.add_argument("--stage", default="pretrain", choices=STAGES)
-    t.add_argument("--steps", type=int, default=200_000)
-    t.add_argument("--batch", type=int, default=16)
-    t.add_argument("--accum", type=int, default=4)
-    t.add_argument("--clip", type=float, default=1.0)
-    t.add_argument("--lr", type=float)
-    t.add_argument("--init")
-    t.add_argument("--teacher")
-    t.add_argument("--data")
-    t.add_argument("--seed", type=int, default=0)
-    t.add_argument("--device")
-    t.add_argument("--smoke", action="store_true", help="tiny CPU run to test the pipeline")
-    t.add_argument("--no-export", action="store_true")
-    t.add_argument("--no-install", action="store_true")
-    t.add_argument("--version")
-    t.add_argument("--int8", action="store_true")
-    t.add_argument("--colab", metavar="NOTEBOOK", help="write a Colab notebook instead of training here")
-    t.add_argument("--quiet", action="store_true")
-    t.set_defaults(fn=cmd_train)
-
-    x = sub.add_parser("export", help="legacy method-vector ONNX export and installation")
-    x.add_argument("--tier", required=True, choices=list(TIERS))
-    x.add_argument("--ckpt", help="omit to export an untrained model (pipeline test)")
-    x.add_argument("--version")
-    x.add_argument("--int8", action="store_true")
-    x.add_argument("--no-install", action="store_true")
-    x.add_argument("--quiet", action="store_true")
-    x.set_defaults(fn=cmd_export)
 
     p = sub.add_parser("pref", help="Adaptive Preference Learning libraries and batches")
     psub = p.add_subparsers(dest="action", required=True)
@@ -481,10 +364,10 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     a = build_parser().parse_args(argv)
     a.density_given = "--density" in argv
-    ctx = None if a.cmd in ("amo", "aom") else Context(a.home, a.models_dir)  # rename-compat
+    ctx = None if a.cmd in ("amo", "aom") else Context(a.home)  # rename-compat
     try:
         return a.fn(ctx, a)
-    except (ModelStoreError, ValueError, FileNotFoundError, KeyError, RuntimeError) as e:
+    except (ValueError, FileNotFoundError, KeyError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

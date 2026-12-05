@@ -1,9 +1,13 @@
 # Alfamedomega packaging plan: VST3 and AAX (draft v1, 2026-09-29)
 
+> **2026-12-05:** the plugin no longer links ONNX Runtime or anira (the tensor runtime runs its
+> own GRU), and the shared Models folder is gone. Sections about shipping ONNX Runtime and
+> the Models folder are historical; signing, installers and identity still apply.
+
 Scope: how Alfamedomega gets from source to a signed, installable VST3 and AAX plugin on
-Windows and macOS. It builds on [ADR 0001](../decisions/0001-plugin-and-inference-stack.md)
+Windows and macOS. It builds on [ADR 0001](../archive/decisions/0001-plugin-and-inference-stack.md)
 (JUCE 8 + ONNX Runtime CPU + anira, CMake everywhere) and the
-[model tiers](../tiers/model-tiers.md). No code exists yet, so this is a plan, not a runbook.
+[model tiers](../archive/tiers/model-tiers.md). No code exists yet, so this is a plan, not a runbook.
 
 Items marked **(verify)** are facts about third-party programs that change often; check them
 against the vendor's current page before paying for or signing anything.

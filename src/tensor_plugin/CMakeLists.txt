@@ -14,10 +14,10 @@ target_sources(alfa_tensor_plugin_shell INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/PrimitiveFragmentPanel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/SoundLibraryPanel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ElementViews.cpp
-    ${PROJECT_SOURCE_DIR}/src/ui/src/Theme.cpp
-    ${PROJECT_SOURCE_DIR}/src/ui/src/AlfaLookAndFeel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Theme.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/AlfaLookAndFeel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/TensorEditor.cpp)
-target_include_directories(alfa_tensor_plugin_shell INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/ui/include)
+target_include_directories(alfa_tensor_plugin_shell INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_definitions(alfa_tensor_plugin_shell INTERFACE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(alfa_tensor_plugin_shell INTERFACE

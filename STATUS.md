@@ -1,0 +1,50 @@
+# Status
+
+The one place that says what works today, what is being built and what was cut. Update it
+in the same pull request as the change. Requirements live in
+[docs/audio-tensor-space/mission.md](docs/audio-tensor-space/mission.md); this file is about reality.
+
+## Focus (Sinin, 2026-12-05)
+
+Resynthesis of a single sound is good enough. The two hard problems are:
+
+1. **Type-aware creative transformation.** After resynthesis, offer changes that depend on what
+   kind of sound it is (its implicit timbre class) and that only exist in construction space,
+   so the answer to "why not a sampler plus effects?" is obvious.
+2. **Operable multi-instrument resynthesis.** Turn a complex sample with several instruments
+   into one editable, playable preset per instrument, with MIDI and the bus effects.
+
+Work that does not serve one of these two, or the plumbing they need, waits.
+
+## Works
+
+| Area | Where | Notes |
+|---|---|---|
+| Tensor runtime | `src/tensor` | Recurrent deterministic execution, clocks, capacity validation, locks, assets. |
+| Plugin | `src/tensor_plugin`, `src/plugin` | VST3 + Standalone, instrument / FX / hybrid, 8 factory sounds, X controls, 8 wave feature knobs, expert tensor editing. |
+| WAV to Preset | `training/amo/corpus/wav_to_preset.py`, AMO Centre | Corpus encoder run 3 (`models/corpus-encoder/run3`), 32 structure families. |
+| Mix to Presets (export) | `training/amo/corpus/mixexport.py` | Per-instrument `.amo.json` + `.mid` + bus FX preset + report. CLI only. |
+| Plugin assimilation | AMO Centre, `apps/control-center/render-host` | Renders installed VST3/AU presets into a local timbre knowledge base. |
+
+## In progress
+
+| Item | State |
+|---|---|
+| Mix separation (stage 1 of Mix to Presets) | Separator run 4 on Kaggle. Best so far ties the one-stage mix model (resynth D 1.51). Decide after run 4: keep, or replace stage 1 with an off-the-shelf separator and transcriber. Part encoder (family accuracy 0.88) stays either way. |
+| Factory wave feature mappings | PR #63 (measured linear fallback per factory sound). |
+| Unified controls | Design next: X ports and wave knobs become one kind of control, a direction field u = u0 + f(c, note) with f(0, ·) = 0, including type-conditioned directions (focus 1). Findings from the per-sound runtime GRU work (branch `claude/project-thread-6hzt6h`, RUNTIME-DESIGN §9-§10) feed it. |
+
+## Frozen (kept, not developed)
+
+- Adaptive preference learning (`preference/alfapref`). The plugin's preference faders are being removed.
+
+## Cut on 2026-12-05 (in git history before that date)
+
+- The pre-tensor plugin entry (`ALFA_BUILD_LEGACY_PLUGIN`), its processor, editor and views.
+- `src/dsp` as a library; the DSP helpers the tensor runtime uses moved to `src/tensor/include/alfa/dsp/detail`.
+- `src/inference` (anira + ONNX Runtime). The default build no longer downloads ONNX Runtime.
+- The method trainer `training/alfamedomega_train.py`, its Colab notebook and `LEGACY_METHOD.md`.
+- AMO Centre's Models folder, method training and ONNX export (pages, CLI commands, settings).
+- The Python tier-conversion optimizer (`training/amo/tiers.py`). There is no tier selector;
+  capacity validation and the precision policy remain.
+- Superseded design documents moved to `docs/archive`.

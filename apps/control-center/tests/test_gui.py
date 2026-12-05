@@ -21,29 +21,26 @@ def qapp():
     return app
 
 
-def test_window_runs_a_training_job_and_shows_the_model(qapp, ctx):
+def test_window_visits_every_page_and_shows_a_job_log(qapp, ctx):
+    import sys
+    from alfacc import jobs
     from alfacc.gui.app import MainWindow
     win = MainWindow(ctx)
     win.show()
     for i in range(win.nav.count()):
         win.nav.setCurrentRow(i)
         qapp.processEvents()
-    training = win.legacy_training_page
-    training.check_env()  # the test interpreter has no PyTorch, so local training is off
-    assert not training.start_btn.isEnabled()
-    training.steps.setValue(4)
-    training.version.setText("3.0.0")
-    training.train()  # the button is disabled, but the action itself still works
-    assert win.stack.currentWidget() is win.jobs_page
+    job = ctx.jobs.create("test", "count", [jobs.cmd_step([sys.executable, "-c",
+                                                           "print('progress 4/4', flush=True)"])])
+    ctx.jobs.enqueue(job["id"])
     deadline = time.time() + 20
     while time.time() < deadline and not ctx.jobs.wait(0.05):
         qapp.processEvents()
     win.poll()
     assert ctx.jobs.list()[0]["status"] == "succeeded"
-    assert win.models_page.table.rowCount() == 1
-    assert win.models_page.table.item(0, 0).text() == "lite-3.0.0"
+    win.nav.setCurrentRow(win._rows[win.jobs_page])
     win.jobs_page.refresh()
-    assert "step 4/4" in win.jobs_page.log.toPlainText()
+    assert "progress 4/4" in win.jobs_page.log.toPlainText()
     win.close()
 
 
@@ -82,7 +79,6 @@ def test_tensor_page_uses_durable_training_jobs(qapp, ctx, tmp_path):
     assert ctx.jobs.get(first_job_id)["status"] == "succeeded"
     assert page.progress.value() == page.progress.maximum()
     assert "saved " in page.log.toPlainText()
-    assert ctx.store.models() == []
     assert json.loads(output.read_text())["category"] == "user_preference"
     win.grab().save(str(tmp_path / "amo-centre.png"))
     win.close()
@@ -95,9 +91,9 @@ def test_amo_centre_puts_tensor_work_first_and_checks_inputs(qapp, ctx):
     assert win.windowTitle() == "AMO Centre"
     assert win.stack.currentWidget() is win.wav_preset_page
     names = [win.nav.item(i).text() for i in range(win.nav.count())]
-    assert names.index("WAV to Preset") < names.index("Import sound") < names.index("Jobs") < names.index("LEGACY") < names.index("Models")
+    assert names.index("WAV to Preset") < names.index("Import sound") < names.index("Jobs") < names.index("LIBRARY") < names.index("Preferences")
     # Section headings cannot be selected and do not change the page.
-    win.nav.setCurrentRow(names.index("LEGACY"))
+    win.nav.setCurrentRow(names.index("LIBRARY"))
     assert win.stack.currentWidget() is win.wav_preset_page
     # A task with missing inputs says which ones instead of queuing a job.
     win.show_page(win.evaluate_page)

@@ -11,21 +11,17 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
-                               QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+                               QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget,
+                               QProgressBar, QPushButton, QScrollArea, QSlider, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__, jobs
 from ..assimilate.harvest import create_assimilation_job, create_scan_job, host_formats
 from ..assimilate.plans import DENSITIES, estimate
 from ..context import Context
-from ..models import BUNDLE_SUFFIX, ModelStoreError, model_bytes
 from ..preference import CATEGORIES, create_batch_job, reset_learning
-from ..tiers import DEFAULT_TIER, STAGES, TIERS
-from ..training import (TrainSpec, check_environment, create_export_job, create_training_job,
-                        write_colab_notebook)
 from .theme import TOKENS, stylesheet
 from .widgets import Page, PathField, button, card, label
 from .tensor_page import DatasetsPage, EvaluatePage, ImportSoundPage, RankControlsPage, TrainPage, WavToPresetPage
@@ -68,338 +64,6 @@ def ago(iso: str | None) -> str:
         return iso
     return dt.strftime("%Y-%m-%d %H:%M")
 
-
-
-# ---------------------------------------------------------------------- Models
-
-class ModelsPage(Page):
-    def __init__(self, win):
-        super().__init__(win, "Models",
-                         "Weights for each model size, in the folder the plugin reads. Lite and "
-                         "Standard come with the base install; Pro and Studio are add-ons.")
-        grid = QGridLayout()
-        grid.setSpacing(12)
-        self.tier_cards = {}
-        for i, (name, t) in enumerate(TIERS.items()):
-            f, lay = card()
-            head = QHBoxLayout()
-            head.addWidget(label(t.label, "h2"))
-            head.addStretch(1)
-            badge = label("base" if t.base_install else "add-on", "muted")
-            head.addWidget(badge)
-            lay.addLayout(head)
-            lay.addWidget(label(f"{t.params // 1_000_000} M parameters\nabout {t.shipped_mb} MB on disk", "muted"))
-            state = label("", "", wrap=True)
-            lay.addWidget(state)
-            grid.addWidget(f, 0, i)
-            self.tier_cards[name] = (f, state)
-        self.lay.addLayout(grid)
-        row = QHBoxLayout()
-        row.addWidget(label("Default size for new instances", "muted"))
-        self.default_combo = QComboBox()
-        for name, t in TIERS.items():
-            self.default_combo.addItem(t.label, name)
-        self.default_combo.activated.connect(self.set_default)
-        row.addWidget(self.default_combo)
-        row.addStretch(1)
-        self.lay.addLayout(row)
-
-        bar = QHBoxLayout()
-        bar.addWidget(button("Import…", self.import_model, "primary",
-                             "Install a .alfamodel bundle, a training export folder or a zipped export"))
-        bar.addWidget(button("Import folder…", self.import_folder))
-        self.export_btn = button("Export bundle…", self.export_bundle)
-        self.verify_btn = button("Verify all", self.verify)
-        self.remove_btn = button("Remove", self.remove, "danger")
-        for b in (self.export_btn, self.verify_btn, self.remove_btn):
-            bar.addWidget(b)
-        bar.addStretch(1)
-        self.lay.addLayout(bar)
-
-        self.table = table(["Model", "Size", "Version", "On disk", "Files", "Installed", "Notes"])
-        self.table.itemSelectionChanged.connect(self.update_buttons)
-        self.table.setMinimumHeight(220)
-        self.lay.addWidget(self.table, 1)
-        self.folder_label = label("", "muted", wrap=True)
-        self.folder_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.lay.addWidget(self.folder_label)
-        self.refresh()
-
-    def selected_id(self):
-        rows = self.table.selectionModel().selectedRows()
-        return self.table.item(rows[0].row(), 0).text() if rows else None
-
-    def update_buttons(self):
-        has = self.selected_id() is not None
-        self.export_btn.setEnabled(has)
-        self.remove_btn.setEnabled(has)
-
-    def refresh(self):
-        store = self.ctx.store
-        self.folder_label.setText(f"Models folder: {store.root}")
-        try:
-            man = store.manifest()
-        except (ModelStoreError, ValueError) as e:
-            self.folder_label.setText(f"Can't read {store.root}: {e}")
-            return
-        models = man["models"]
-        keep = self.selected_id()
-        self.table.setRowCount(len(models))
-        for r, m in enumerate(models):
-            vals = [item(m["folder"], mono=True), item(TIERS[m["tier"]].label), item(m["version"], mono=True),
-                    item(f"{model_bytes(m) / 1e6:.1f} MB", True, True), item(len(m["files"]), True),
-                    item(ago(m.get("installed_at"))), item(m.get("notes", ""))]
-            for c, v in enumerate(vals):
-                self.table.setItem(r, c, v)
-            if m["folder"] == keep:
-                self.table.selectRow(r)
-        self.table.resizeColumnsToContents()
-        for name, (f, state) in self.tier_cards.items():
-            versions = [m["version"] for m in models if m["tier"] == name]
-            default = man["default_tier"] == name
-            if versions:
-                state.setText(("Default · " if default else "") + "installed " + ", ".join(versions))
-                state.setObjectName("ok")
-            else:
-                state.setText("not installed" + (" · default" if default else ""))
-                state.setObjectName("warn" if TIERS[name].base_install else "muted")
-            f.setProperty("installed", bool(versions))
-            for w in (f, state):
-                w.style().unpolish(w)
-                w.style().polish(w)
-        self.default_combo.setCurrentIndex(list(TIERS).index(man.get("default_tier", DEFAULT_TIER)))
-        self.verify_btn.setEnabled(bool(models))
-        self.update_buttons()
-
-    def _import(self, src: str):
-        job = self.ctx.jobs.create("import", f"Import {Path(src).name}",
-                                   [jobs.action_step("import_model", label="Install model",
-                                                     models_dir=str(self.ctx.models_dir), src=src)])
-        self.start(job)
-
-    def import_model(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import model", str(Path.home()),
-            f"Alfamedomega models (*{BUNDLE_SUFFIX} *.zip manifest.json);;All files (*)")
-        if path:
-            self._import(str(Path(path).parent) if Path(path).name == "manifest.json" else path)
-
-    def import_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Choose a training export folder", str(Path.home()))
-        if path:
-            self._import(path)
-
-    def export_bundle(self):
-        mid = self.selected_id()
-        if not mid:
-            return
-        dest, _ = QFileDialog.getSaveFileName(self, "Export model",
-                                              str(Path.home() / f"alfamedomega-{mid}{BUNDLE_SUFFIX}"),
-                                              f"Alfamedomega model (*{BUNDLE_SUFFIX})")
-        if dest:
-            self.start(self.ctx.jobs.create("export-bundle", f"Export {mid}", [jobs.action_step(
-                "export_bundle", label="Pack bundle", models_dir=str(self.ctx.models_dir), id=mid, dest=dest)]))
-
-    def verify(self):
-        self.start(self.ctx.jobs.create("verify", "Verify installed models", [jobs.action_step(
-            "verify_models", label="Check SHA-256", models_dir=str(self.ctx.models_dir))]))
-
-    def remove(self):
-        mid = self.selected_id()
-        if mid and QMessageBox.question(self, "Remove model",
-                                        f"Remove {mid}? Projects that use it will fall back to the "
-                                        "nearest installed size.") == QMessageBox.Yes:
-            try:
-                self.ctx.store.remove(mid)
-            except (ModelStoreError, OSError) as e:
-                self.win.error(str(e))
-            self.refresh()
-
-    def set_default(self):
-        try:
-            self.ctx.store.set_default_tier(self.default_combo.currentData())
-        except (ModelStoreError, OSError) as e:
-            self.win.error(str(e))
-        self.refresh()
-
-
-# ---------------------------------------------------------------------- Training
-
-class TrainingPage(Page):
-    def __init__(self, win):
-        super().__init__(win, "Training",
-                         "Train a model size with training/alfamedomega_train.py, then export it and "
-                         "install it into the Models folder. Train here with a local PyTorch, or make a "
-                         "Colab notebook and import the export when it finishes.")
-        f, lay = card()
-        self.env_label = label("Checking the training environment…", "muted", wrap=True)
-        lay.addWidget(self.env_label)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(button("Check again", self.check_env))
-        lay.addLayout(row)
-        self.lay.addWidget(f)
-
-        f, lay = card()
-        lay.addWidget(label("Run", "h2"))
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight)
-        form.setHorizontalSpacing(16)
-        self.tier = QComboBox()
-        for name, t in TIERS.items():
-            self.tier.addItem(f"{t.label} ({t.params // 1_000_000} M)", name)
-        self.stage = QComboBox()
-        stage_help = {"pretrain": "Pretrain on teacher programs", "polish": "Polish (hybrids, lower rate)",
-                      "finetune": "Fine-tune on real notes", "distill": "Distil from Studio"}
-        for s in STAGES:
-            self.stage.addItem(stage_help[s], s)
-        self.stage.currentIndexChanged.connect(self.update_fields)
-        self.steps = QSpinBox()
-        self.steps.setRange(1, 10_000_000)
-        self.steps.setSingleStep(1000)
-        self.steps.setValue(200_000)
-        self.batch = QSpinBox()
-        self.batch.setRange(1, 1024)
-        self.batch.setValue(16)
-        self.accum = QSpinBox()
-        self.accum.setRange(1, 64)
-        self.accum.setValue(4)
-        self.clip = QDoubleSpinBox()
-        self.clip.setRange(0.1, 10)
-        self.clip.setValue(1.0)
-        self.clip.setSuffix(" s")
-        self.init = PathField(filter="Checkpoints (*.pt)", placeholder="optional: continue from a checkpoint")
-        self.teacher = PathField(filter="Checkpoints (*.pt)", placeholder="Studio checkpoint")
-        self.data = PathField(folder=True, placeholder="NSynth-layout folder of labelled notes")
-        self.version = QLineEdit()
-        self.version.setObjectName("mono")
-        self.version.setPlaceholderText("next patch version")
-        self.smoke = QCheckBox("Smoke test (a few tiny steps on the CPU, to check the pipeline)")
-        self.export = QCheckBox("Export ONNX graphs when training finishes")
-        self.export.setChecked(True)
-        self.install = QCheckBox("Install the export into the Models folder")
-        self.install.setChecked(True)
-        self.export.toggled.connect(self.install.setEnabled)
-        self.int8 = QCheckBox("Also write int8 copies (for Lite)")
-        form.addRow("Model size", self.tier)
-        form.addRow("Stage", self.stage)
-        form.addRow("Steps", self.steps)
-        form.addRow("Batch × accumulation", self._pair(self.batch, self.accum))
-        form.addRow("Clip length", self.clip)
-        form.addRow("Checkpoint", self.init)
-        self.teacher_row = ("Teacher", self.teacher)
-        form.addRow(*self.teacher_row)
-        form.addRow("Notes folder", self.data)
-        form.addRow("Install as version", self.version)
-        form.addRow("", self.smoke)
-        form.addRow("", self.export)
-        form.addRow("", self.install)
-        form.addRow("", self.int8)
-        self.form = form
-        lay.addLayout(form)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(button("Make Colab notebook…", self.colab,
-                             tip="A notebook with the training script inside; results go to your Drive"))
-        self.start_btn = button("Start training", self.train, "primary")
-        row.addWidget(self.start_btn)
-        lay.addLayout(row)
-        self.lay.addWidget(f)
-
-        f, lay = card()
-        lay.addWidget(label("Export a checkpoint", "h2"))
-        lay.addWidget(label("For a checkpoint trained on Colab or elsewhere: export its ONNX graphs "
-                            "and install them.", "muted", wrap=True))
-        row = QHBoxLayout()
-        self.ckpt_tier = QComboBox()
-        for name, t in TIERS.items():
-            self.ckpt_tier.addItem(t.label, name)
-        self.ckpt = PathField(filter="Checkpoints (*.pt)", placeholder="checkpoint (.pt)")
-        row.addWidget(self.ckpt_tier)
-        row.addWidget(self.ckpt, 1)
-        self.export_btn = button("Export and install", self.export_ckpt)
-        row.addWidget(self.export_btn)
-        lay.addLayout(row)
-        self.lay.addWidget(f)
-        self.lay.addStretch(1)
-        self.env = None
-        self.update_fields()
-        QTimer.singleShot(0, self.check_env)
-
-    @staticmethod
-    def _pair(a, b):
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.addWidget(a)
-        h.addWidget(QLabel("×"))
-        h.addWidget(b)
-        h.addStretch(1)
-        return w
-
-    def update_fields(self):
-        stage = self.stage.currentData()
-        self.teacher.setEnabled(stage == "distill")
-        self.data.setEnabled(stage in ("finetune", "distill"))
-
-    def check_env(self):
-        self.env = check_environment(self.ctx.python, self.ctx.script)
-        e = self.env
-        if e.get("ok"):
-            gpu = "CUDA GPU available" if e["cuda"] else "no CUDA GPU, so only smoke tests are practical here"
-            self.env_label.setText(f"Ready: Python {e['python_version']}, PyTorch {e['torch']}, "
-                                   f"ONNX Runtime {e['onnxruntime']}, {gpu}.\nScript: {e['script']}")
-            self.env_label.setObjectName("ok")
-        else:
-            self.env_label.setText(
-                f"Local training isn't available: {e.get('error')}.\nIn Settings, set the repository "
-                "folder and a Python with PyTorch and ONNX Runtime, or use a Colab notebook.")
-            self.env_label.setObjectName("warn")
-        self.env_label.style().unpolish(self.env_label)
-        self.env_label.style().polish(self.env_label)
-        self.start_btn.setEnabled(bool(e.get("ok")))
-        self.export_btn.setEnabled(bool(e.get("ok")))
-
-    def spec(self) -> TrainSpec:
-        return TrainSpec(tier=self.tier.currentData(), stage=self.stage.currentData(),
-                         steps=self.steps.value(), batch=self.batch.value(), accum=self.accum.value(),
-                         clip=self.clip.value(), init=self.init.text(), teacher=self.teacher.text(),
-                         data=self.data.text(), smoke=self.smoke.isChecked(),
-                         export=self.export.isChecked(),
-                         install=self.export.isChecked() and self.install.isChecked(),
-                         version=self.version.text().strip(), int8=self.int8.isChecked())
-
-    def train(self):
-        try:
-            job = create_training_job(self.ctx.jobs, self.spec(), self.ctx.python, self.ctx.script,
-                                      self.ctx.runs_dir, self.ctx.models_dir)
-        except (ValueError, OSError) as e:
-            return self.win.error(str(e))
-        self.start(job)
-
-    def colab(self):
-        try:
-            spec = self.spec()
-            spec.validate()
-        except ValueError as e:
-            return self.win.error(str(e))
-        if not self.ctx.script:
-            return self.win.error("The training script wasn't found. Set it in Settings.")
-        dest, _ = QFileDialog.getSaveFileName(self, "Save Colab notebook",
-                                              str(Path.home() / f"alfamedomega-{spec.run_name()}.ipynb"),
-                                              "Notebooks (*.ipynb)")
-        if dest:
-            path = write_colab_notebook(spec, self.ctx.script, Path(dest))
-            self.win.statusBar().showMessage(f"Wrote {path}. Open it in Colab (File > Upload notebook).", 10000)
-
-    def export_ckpt(self):
-        try:
-            job = create_export_job(self.ctx.jobs, self.ckpt_tier.currentData(), self.ckpt.text(),
-                                    self.ctx.python, self.ctx.script, self.ctx.runs_dir,
-                                    self.ctx.models_dir)
-        except (ValueError, OSError) as e:
-            return self.win.error(str(e))
-        self.start(job)
 
 
 # ---------------------------------------------------------------------- Preference learning
@@ -963,10 +627,8 @@ class SettingsPage(Page):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight)
         form.setHorizontalSpacing(16)
-        self.models_dir = PathField(folder=True)
         self.repo = PathField(folder=True, placeholder="the Alfamedomega source folder")
-        self.python = PathField(placeholder="Python with PyTorch and ONNX Runtime")
-        self.script = PathField(filter="Python (*.py)", placeholder="training/alfamedomega_train.py")
+        self.python = PathField(placeholder="Python with PyTorch")
         self.runs = PathField(folder=True)
         self.learner = QLineEdit()
         self.learner.setObjectName("mono")
@@ -975,15 +637,11 @@ class SettingsPage(Page):
         self.plugin_folders.setPlaceholderText("extra plugin folders, separated by " +
                                                ("“;”" if sys.platform == "win32" else "“:”"))
 
-        form.addRow("Models folder", self.models_dir)
-        form.addRow("", label("Where the plugin looks for weights. Leave empty for the standard "
-                              "system folder.", "muted", wrap=True))
         form.addRow("Repository folder", self.repo)
         form.addRow("", label("Training and preference learning run from the Alfamedomega source. "
-                              "Set this once; the script, learner and a .venv inside it are found "
+                              "Set this once; the learner and a .venv inside it are found "
                               "automatically.", "muted", wrap=True))
         form.addRow("Training Python", self.python)
-        form.addRow("Training script", self.script)
         form.addRow("Training runs", self.runs)
         form.addRow("Preference learner", self.learner)
         form.addRow("Render host", self.render_host)
@@ -999,13 +657,9 @@ class SettingsPage(Page):
 
     def refresh(self):
         s = self.ctx.settings
-        self.models_dir.setText(s.models_dir)
-        self.models_dir.edit.setPlaceholderText(str(self.ctx.models_dir))
         self.repo.setText(s.repo_dir)
         self.python.setText(s.training_python)
         self.python.edit.setPlaceholderText(self.ctx.python)
-        self.script.setText(s.training_script)
-        self.script.edit.setPlaceholderText(self.ctx.script or "not found")
         self.runs.setText(s.runs_dir)
         self.runs.edit.setPlaceholderText(str(self.ctx.runs_dir))
         self.learner.setText(s.preference_learner)
@@ -1016,9 +670,9 @@ class SettingsPage(Page):
 
     def save(self):
         s = self.ctx.settings
-        s.models_dir, s.training_python = self.models_dir.text(), self.python.text()
+        s.training_python = self.python.text()
         s.repo_dir = self.repo.text()
-        s.training_script, s.runs_dir = self.script.text(), self.runs.text()
+        s.runs_dir = self.runs.text()
         s.preference_learner = self.learner.text().strip()
         s.render_host, s.plugin_folders = self.render_host.text(), self.plugin_folders.text().strip()
         self.ctx.save_settings()
@@ -1048,15 +702,12 @@ class MainWindow(QMainWindow):
         self.rank_page = RankControlsPage(self)
         self.wav_preset_page = WavToPresetPage(self)
         self.jobs_page, self.settings_page = JobsPage(self), SettingsPage(self)
-        self.models_page, self.legacy_training_page = ModelsPage(self), TrainingPage(self)
         self.preference_page, self.plugins_page = PreferencePage(self), PluginsPage(self)
-        # Audio Tensor Space work first; the method-era tools keep working under Legacy.
         sections = [("Audio Tensor Space", [("WAV to Preset", self.wav_preset_page), ("Import sound", self.import_page), ("Datasets", self.datasets_page),
                                             ("Train", self.train_page), ("Evaluate", self.evaluate_page),
                                             ("Rank controls", self.rank_page)]),
                     ("", [("Jobs", self.jobs_page), ("Settings", self.settings_page)]),
-                    ("Legacy", [("Models", self.models_page), ("Method training", self.legacy_training_page),
-                                ("Preferences", self.preference_page),
+                    ("Library", [("Preferences", self.preference_page),
                                 ("Plugin assimilation", self.plugins_page)])]
         self.pages, self._rows = [], {}
         for heading, entries in sections:
@@ -1147,8 +798,8 @@ class MainWindow(QMainWindow):
             if self.stack.currentWidget() is self.jobs_page:
                 self.jobs_page.refresh()
             if state != self._last_state:
-                # A job just finished or started: models, the index or plugin results may have changed.
-                for page in (self.models_page, self.preference_page, self.plugins_page):
+                # A job just finished or started: the index or plugin results may have changed.
+                for page in (self.preference_page, self.plugins_page):
                     page.refresh()
         self._last_state = state
 
