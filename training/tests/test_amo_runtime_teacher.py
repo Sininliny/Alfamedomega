@@ -42,39 +42,49 @@ class TeacherTest(unittest.TestCase):
         space = AnalyticSpace()
         d0, _ = space.measure(space.u0, 60)
         p0 = space.calibration.percentile(d0)
-        path, reached = rt.knob_path(space, 60, 0, 1, steps=16, d0=d0)
-        self.assertGreater(reached, 0.99)
-        p = space.calibration.percentile(space.values(path[-1]))
+        fractions, points, reached = rt.knob_path(space, 60, 0, 1, max_steps=40, d0=d0)
+        self.assertGreater(reached, 0.97)
+        self.assertTrue(np.all(np.diff(fractions) > 0))
+        p = space.calibration.percentile(space.values(points[-1]))
         self.assertAlmostEqual(p[0], min(p0[0] + rt.GAIN, 1.0), delta=0.03)
 
     def test_inactive_knob_keeps_the_sound(self):
         space = AnalyticSpace()
-        table = rt.knob_paths(space, 60, steps=4)
-        path, reached = table["paths"][(7, 1)]
+        table = rt.knob_paths(space, 60, max_steps=4)
+        fractions, points, reached = table["paths"][(7, 1)]
         self.assertEqual(reached, 0.0)
-        np.testing.assert_array_equal(path[-1], space.u0)
+        np.testing.assert_array_equal(rt.path_point(table["paths"][(7, 1)], 1.0), space.u0)
 
     def test_zero_knobs_return_the_authored_sound_exactly(self):
         space = AnalyticSpace()
-        table = rt.knob_paths(space, 60, steps=4)
+        table = rt.knob_paths(space, 60, max_steps=4)
         u, residual, weight = rt.teacher_point(space, table, np.zeros(8), space.jacobian(space.u0, 60))
         np.testing.assert_array_equal(u, space.u0)
         self.assertEqual(weight, 1.0)
 
     def test_gauss_newton_reduces_combined_error(self):
         space = AnalyticSpace()
-        table = rt.knob_paths(space, 60, steps=8)
+        table = rt.knob_paths(space, 60, max_steps=40)
         c = np.array([0.8, -0.6, 0.5, 0, 0, 0, 0, 0])
         composed = rt.compose(table, space.u0, c)
         _, before, _ = rt.gauss_newton(space, composed, 60, c, table, space.jacobian(space.u0, 60))
-        u, residual, _ = rt.teacher_point(space, table, c, space.jacobian(composed, 60))
+        u, residual, _ = rt.teacher_point(space, table, c, space.jacobian(composed, 60), correct=True)
         self.assertLess(np.abs(residual).max(), np.abs(before).max())
+
+    def test_small_knob_turns_make_small_moves(self):
+        space = AnalyticSpace()
+        table = rt.knob_paths(space, 60, max_steps=40)
+        low, high = space.u_bounds()
+        for k in range(7):
+            for sign in (1, -1):
+                u = rt.path_point(table["paths"][(k, sign)], 0.05)
+                self.assertLess(np.max(np.abs(u - space.u0) / (high - low)), 0.1)
 
     def test_bounds_are_respected(self):
         space = AnalyticSpace()
         space.u_bounds = lambda: (np.full(space.K, -0.05), np.full(space.K, 0.05))
-        path, reached = rt.knob_path(space, 60, 1, -1, steps=8)
-        self.assertTrue(np.all(np.abs(path) <= 0.05 + 1e-12))
+        fractions, points, reached = rt.knob_path(space, 60, 1, -1, max_steps=8)
+        self.assertTrue(np.all(np.abs(points) <= 0.05 + 1e-12))
         self.assertLess(reached, 1.0)
 
 

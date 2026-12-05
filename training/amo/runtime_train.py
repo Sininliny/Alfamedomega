@@ -61,6 +61,14 @@ def fold(model, in_mean, in_scale, in_mask, out_mean, out_scale):
         model.values.bias.mul_(out_scale).add_(out_mean)
 
 
+def pin_presence(model, presence, logit=12.0):
+    """The authored presence never changes, so the presence head is a constant, exactly."""
+    with torch.no_grad():
+        model.presence.weight.zero_()
+        model.presence.bias.copy_(torch.where(torch.as_tensor(presence, dtype=torch.bool),
+                                              torch.tensor(logit), torch.tensor(-logit)))
+
+
 def train(meta, arrays, *, epochs, batch=64, learning_rate=3e-3, mask_weight=0.1, seed=7,
           patience=10, log=print, threads=None):
     if threads:
@@ -89,6 +97,13 @@ def train(meta, arrays, *, epochs, batch=64, learning_rate=3e-3, mask_weight=0.1
     out_mean = flat_out.mean(0)
     out_std = flat_out.std(0)
     out_scale = torch.where(varying & (out_std > 1e-9), out_std, torch.full_like(out_std, 1e-6))
+    # Per-coordinate loss weights in normalised units: (scale^2 * w) / mean over varying, so the
+    # loss approximates du^T G du at the authored sound (RUNTIME-DESIGN.md §9) when given.
+    if "loss_weight" in meta and varying.any():
+        raw = torch.tensor(np.asarray(meta["loss_weight"], np.float32)) * out_scale.square()
+        coordinate_weight = raw / raw[varying].mean().clamp_min(1e-30)
+    else:
+        coordinate_weight = torch.ones_like(out_scale)
 
     def normalise_in(x):
         return (x - in_mean) / in_scale * in_mask
@@ -97,15 +112,14 @@ def train(meta, arrays, *, epochs, batch=64, learning_rate=3e-3, mask_weight=0.1
         x = normalise_in(inputs[index])
         y = (targets[index] - out_mean) / out_scale
         w = weights[index]
-        values, logits = _unroll(model, x)
-        err = (values - y).square()
+        values, _ = _unroll(model, x)
+        err = (values - y).square() * coordinate_weight
         if varying.any():
             per_event = err[..., varying].mean(-1)
         else:
             per_event = err.mean(-1)
         value_loss = (per_event * w).sum() / w.sum().clamp_min(1e-9)
-        bce = nn.functional.binary_cross_entropy_with_logits(logits, presence.expand_as(logits))
-        return value_loss + mask_weight * bce, value_loss
+        return value_loss, value_loss
 
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
@@ -141,6 +155,7 @@ def train(meta, arrays, *, epochs, batch=64, learning_rate=3e-3, mask_weight=0.1
     model.load_state_dict(best_state)
     model.eval()
     fold(model, in_mean, in_scale, in_mask, out_mean, out_scale)
+    pin_presence(model, presence > 0.5)
     return model, {"history": history, "best_validation": best,
                    "input_mask": in_mask.tolist(), "epochs_run": len(history)}
 
@@ -157,7 +172,11 @@ def check_presence(model, arrays, meta):
 
 
 def raw_error(model, arrays, meta, index):
-    """Mean absolute raw error on varying coordinates (after bounds clamping), and at c = 0."""
+    """Error on varying coordinates (after bounds clamping) as a fraction of each bound span.
+
+    Reported overall and on events whose knobs are all zero, where the model must give back
+    the authored sound.
+    """
     x = torch.tensor(arrays["inputs"][index])
     with torch.no_grad():
         values, _ = _unroll(model, x)
@@ -166,12 +185,14 @@ def raw_error(model, arrays, meta, index):
     values = np.clip(values, bounds[:, 0], bounds[:, 1])
     y = arrays["targets"][index]
     varying = np.asarray(meta["varying"], bool)
-    err = np.abs(values - y)[..., varying]
+    span = (bounds[:, 1] - bounds[:, 0])[varying]
+    err = (np.abs(values - y)[..., varying] / np.maximum(span, 1e-12))
     wave = arrays["inputs"][index][..., -8:]
     zero = ~np.any(np.abs(wave) > 1e-6, axis=-1)
-    return {"mae": float(err.mean()) if err.size else 0.0,
-            "mae_at_zero_knobs": float(err[zero].mean()) if zero.any() and err.size else 0.0,
-            "max_at_zero_knobs": float(err[zero].max()) if zero.any() and err.size else 0.0}
+    return {"mean_fraction_of_range": float(err.mean()) if err.size else 0.0,
+            "p99_fraction_of_range": float(np.percentile(err, 99)) if err.size else 0.0,
+            "zero_knobs_mean": float(err[zero].mean()) if zero.any() and err.size else 0.0,
+            "zero_knobs_max": float(err[zero].max()) if zero.any() and err.size else 0.0}
 
 
 def golden_inputs(meta, arrays, count=8):
@@ -224,7 +245,7 @@ def main(argv=None):
         report["validation_error"] = raw_error(model, arrays, meta, np.flatnonzero(split == 1))
     export(args.output, model, meta, arrays, report)
     (args.output.parent / (args.output.stem + ".report.json")).write_text(json.dumps(report, indent=1))
-    print(json.dumps({k: v for k, v in report.items() if k != "history"}, indent=1))
+    print(json.dumps({k: v for k, v in report.items() if k not in ("history", "input_mask")}, indent=1))
 
 
 if __name__ == "__main__":

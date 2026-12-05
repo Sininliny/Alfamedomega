@@ -299,3 +299,73 @@ TEST_CASE("Production fragments import render and round trip through the native 
         REQUIRE(restored.document() == processor.document());
     }
 }
+
+TEST_CASE("Factory runtime compiler models answer the wave feature knobs without rejected events",
+          "[tensor-host][factory][runtime-model]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    std::size_t withModel = 0;
+    for (const auto& p : factoryPrograms())
+    {
+        const auto document = Json::parse(p.document);
+        if (!document.contains("runtimeModel"))
+            continue;
+        ++withModel;
+        INFO(p.id);
+        REQUIRE(document["runtimeModel"]["schema"] == "amo.runtime.gru/1");
+        REQUIRE(document["runtimeModel"]["input_widths"]["wave_feature"] == 8);
+        const auto fx = document["performance"]["mode"] == "fx";
+        Processor turned, reference;
+        juce::String error;
+        for (auto* processor : {&turned, &reference})
+        {
+            processor->prepareToPlay(48000, 256);
+            REQUIRE(processor->loadJSON(juce::String(p.document), error));
+            processor->mode.store(document.value("preferred_mode", 0));
+        }
+        for (int knob = 0; knob < 8; ++knob)
+            turned.setParameterValue("wf" + juce::String(knob), knob % 2 == 0 ? .8f : -.8f);
+        double difference = 0, energy = 0;
+        for (int block = 0; block < 120; ++block)
+        {
+            juce::AudioBuffer<float> a(2, 256), b(2, 256);
+            a.clear();
+            if (fx && block % 20 < 4)
+                for (int channel = 0; channel < 2; ++channel)
+                    for (int sample = 0; sample < 256; ++sample)
+                        a.setSample(channel, sample,
+                                    .2f * std::sin(.05f * static_cast<float>(block * 256 + sample + channel)));
+            b.makeCopyOf(a);
+            juce::MidiBuffer midiA, midiB;
+            if (!fx && block == 0)
+            {
+                midiA.addEvent(juce::MidiMessage::noteOn(1, 57, .8f), 0);
+                midiB.addEvent(juce::MidiMessage::noteOn(1, 57, .8f), 0);
+            }
+            if (!fx && block == 80)
+            {
+                midiA.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+                midiB.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+            }
+            turned.processBlock(a, midiA);
+            reference.processBlock(b, midiB);
+            for (int channel = 0; channel < 2; ++channel)
+                for (int sample = 0; sample < 256; ++sample)
+                {
+                    REQUIRE(std::isfinite(a.getSample(channel, sample)));
+                    const auto d = static_cast<double>(a.getSample(channel, sample) - b.getSample(channel, sample));
+                    difference += d * d;
+                    energy += static_cast<double>(b.getSample(channel, sample)) * b.getSample(channel, sample);
+                }
+        }
+        // The model publishes base tensors at every model event; a rejected event counts as a failure.
+        CHECK(turned.failures.load() == 0);
+        CHECK(reference.failures.load() == 0);
+        CHECK(turned.wavesReach.load());
+        CHECK(energy > 0);
+        CHECK(difference > 1e-6 * energy);
+    }
+#if ALFA_FACTORY_RUNTIME_MODELS
+    CHECK(withModel > 0);
+#endif
+}

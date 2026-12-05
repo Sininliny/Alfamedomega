@@ -31,6 +31,7 @@ PITCHES = (36.0, 48.0, 60.0, 72.0, 84.0)
 FX_PITCH = (60.0,)
 PERIOD_SAMPLES = 128
 PERIOD_SECONDS = PERIOD_SAMPLES / 48000.0
+ZERO_KNOB_WEIGHT = 8.0
 
 
 def load_program(path):
@@ -87,11 +88,23 @@ def _init_worker(program_path, calibration_path):
     _WORKER["space"] = space
 
 
-def _table_job(pitch):
+def _path_job(args):
+    pitch, k, sign = args
     space = _WORKER["space"]
-    table = rt.knob_paths(space, pitch)
-    jacobian0 = space.jacobian(space.u0, pitch)
-    return pitch, table, jacobian0
+    d0, valid = space.measure(space.u0, pitch)
+    if not valid[k]:
+        return pitch, k, sign, (np.array([0.0]), np.asarray(space.u0, float)[None].copy(), 0.0), d0, valid
+    return pitch, k, sign, rt.knob_path(space, pitch, k, sign, d0=d0), d0, valid
+
+
+def _tables(pool, space, lattice):
+    """Single-knob paths for every (pitch, knob, sign), one parallel job each."""
+    jobs = [(pitch, k, sign) for pitch in lattice for k in range(8) for sign in (1, -1)]
+    tables = {pitch: {"pitch": pitch, "paths": {}} for pitch in lattice}
+    for pitch, k, sign, path, d0, valid in pool.imap_unordered(_path_job, jobs):
+        tables[pitch]["paths"][(k, sign)] = path
+        tables[pitch]["d0"], tables[pitch]["valid"] = d0, valid
+    return [(pitch, tables[pitch], None) for pitch in lattice]
 
 
 def _pool_job(args):
@@ -115,7 +128,7 @@ def teach(program_path, calibration_path, out, *, pool_size=1024, workers=None, 
         if cache.exists():
             tables = pickle.loads(cache.read_bytes())
         else:
-            tables = sorted(pool.map(_table_job, lattice), key=lambda r: r[0])
+            tables = _tables(pool, space, lattice)
             cache.write_bytes(pickle.dumps(tables))
         log(f"paths done in {time.time() - began:.0f} s")
         agreement, per_knob, spread = rt.direction_agreement([t for _, t, _ in tables], space)
@@ -131,7 +144,7 @@ def teach(program_path, calibration_path, out, *, pool_size=1024, workers=None, 
     u = np.array([r[0] for r in results]).reshape(P, pool_size, space.K)
     residual = np.array([r[1] for r in results]).reshape(P, pool_size, 8)
     weight = np.array([r[2] for r in results]).reshape(P, pool_size)
-    reached = np.array([[[t["paths"][(k, s)][1] for s in (1, -1)] for k in range(8)] for _, t, _ in tables])
+    reached = np.array([[[t["paths"][(k, s)][2] for s in (1, -1)] for k in range(8)] for _, t, _ in tables])
     np.savez_compressed(out, c=c, u=u, residual=residual, weight=weight,
                         lattice=np.array([p for p, _, _ in tables]), reached=reached,
                         d0=np.array([t["d0"] for _, t, _ in tables]),
@@ -198,6 +211,17 @@ def dataset(program_path, teacher_path, out, *, sequences=2400, validation=240, 
         if not present:
             bounds[i] = [0.0, 0.0]
             varying[i] = False
+    # Loss weights: the diagonal of the perceptual metric G = J^T J + lambda at the authored sound,
+    # per group, divided among the group's members and converted from u to raw units
+    # (du/dp = 1/p for log coordinates), so the loss approximates the audible size of an error.
+    _, U, S, lam, _free = space.jacobian(space.u0, 60.0 if space.mode != "fx" else FX_PITCH[0])
+    g = ((U * S[None, :]) ** 2).sum(1) + lam if S.size else lam
+    loss_weight = np.zeros(reference.size)
+    effective0 = space.effective(space.u0)
+    for k, group in enumerate(space.groups):
+        for i in group["indices"]:
+            du_dp = 1.0 / max(abs(effective0[i]), 1e-9) if space.log[k] else 1.0
+            loss_weight[offset + i] = g[k] / len(group["indices"]) * du_dp ** 2
     rng = np.random.default_rng(seed)
     c_all = teacher["c"]
     zero = ~np.any(np.abs(c_all) > 1e-6, axis=1)
@@ -212,6 +236,8 @@ def dataset(program_path, teacher_path, out, *, sequences=2400, validation=240, 
             period_seconds=PERIOD_SECONDS, reads_midi=reads_midi,
             target_of=lambda u: flatten_targets(document, space.base_parameters(u))))
     wave, midi, targets, weights = (np.concatenate([a[i] for a in parts]) for i in range(4))
+    # c = 0 must give back the authored sound (§4): anchor those events harder
+    weights = weights * np.where(np.any(np.abs(wave) > 1e-6, axis=-1), 1.0, ZERO_KNOB_WEIGHT).astype(np.float32)
     if not reads_midi:
         midi = midi[..., :0]
     # validation sequences use pool entries never seen in training (except c = 0)
@@ -219,11 +245,11 @@ def dataset(program_path, teacher_path, out, *, sequences=2400, validation=240, 
     split[sequences:] = 1
     input_mask = (list(rd.midi_input_mask(voices)) if voices else []) + [True] * 8
     if hidden is None:
-        hidden = 16 if space.mode == "fx" else 32
+        hidden = 16 if space.mode == "fx" else 48
     meta = {"ontology": document.get("ontology", "amo.math/1"), "program": Path(program_path).name,
             "input_widths": widths, "input_mask": [bool(v) for v in input_mask],
             "schemas": schemas_of(document), "hidden_width": hidden, "presence": presence,
-            "varying": varying.tolist(), "flat_bounds": bounds, "mask_threshold": 0.5,
+            "varying": varying.tolist(), "flat_bounds": bounds, "loss_weight": loss_weight.tolist(), "mask_threshold": 0.5,
             "clock": {"period_samples": PERIOD_SAMPLES, "phase_samples": 0},
             "available_ram_bytes": 64 << 20,
             "provenance": {"teacher": Path(teacher_path).name, "reads_midi": reads_midi,
@@ -277,6 +303,10 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
         offset = len(document["tensors"]["activation"]["values"])
         bias[offset:offset + space.base.size] += space.contribution
         model["weights"]["values.bias"] = bias.tolist()
+    cache = Path(str(teacher_path) + ".tables.pkl")
+    tables = pickle.loads(cache.read_bytes()) if cache.exists() else None
+    if tables is not None and len(tables) != len(teacher["lattice"]):
+        tables = [t for t in tables if t[0] in set(teacher["lattice"].tolist())]
     rng = np.random.default_rng(seed)
     knobs = rt.sample_knobs(rng, count, zero_fraction=0.1)
     lattice = teacher["lattice"]
@@ -292,10 +322,17 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
         p0 = calibration.percentile(d0)
         target = np.clip(p0 + rt.GAIN * knobs[n], 0, 1)
         turned = (np.abs(knobs[n]) > 1e-6) & valid0.astype(bool)
+        # what the teacher could reach along each single-knob path at this pitch
+        reach = np.array([teacher["reached"][p_idx, k, 0 if knobs[n][k] >= 0 else 1] for k in range(8)])
+        reachable = np.clip(p0 + rt.GAIN * knobs[n] * reach, 0, 1)
         row = {"knobs": knobs[n].round(4).tolist(), "pitch": pitch}
         author = _render_with(document, None, inputs, np.zeros(8), frames, space.sample_rate)
         learned = _render_with(document, model, inputs, knobs[n], frames, space.sample_rate)
         candidates = {"model": learned}
+        if tables is not None:
+            table = tables[min(p_idx, len(tables) - 1)][1]
+            u_teacher = np.clip(rt.compose(table, space.u0, knobs[n]), *space.u_bounds())
+            candidates["teacher"] = space.render(u_teacher, pitch)[0]
         fallback = _fallback_document(document, space, knobs[n])
         if fallback is not None:
             candidates["fallback"] = _render_with(fallback, None, inputs, np.zeros(8), frames, space.sample_rate)
@@ -308,6 +345,8 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
             main = np.abs(move[ok]).max(initial=0.0)
             row[name] = {
                 "target_error": float(np.abs(p - target)[ok].mean()) if ok.any() else 0.0,
+                "reachable_target_error": float(np.abs(p - reachable)[ok].mean()) if ok.any() else 0.0,
+                "no_move_reachable_error": float(np.abs(p0 - reachable)[ok].mean()) if ok.any() else 0.0,
                 "dominance": float(np.maximum(np.abs(move[others]) - main, 0).mean()) if others.any() and ok.any() else 0.0,
                 "backwards": float(np.maximum(-np.sign(knobs[n][ok]) * move[ok], 0).mean()) if ok.any() else 0.0}
         if not turned.any():
@@ -316,7 +355,7 @@ def evaluate(program_path, calibration_path, teacher_path, model_path, out, *, c
         row["max_abs_knob"] = float(np.abs(knobs[n]).max())
         rows.append(row)
     summary = {}
-    for name in ("model", "fallback"):
+    for name in ("model", "teacher", "fallback"):
         picked = [r[name] for r in rows if name in r and r["max_abs_knob"] > 0]
         large = [r[name] for r in rows if name in r and r["max_abs_knob"] > 0.5]
         if picked:

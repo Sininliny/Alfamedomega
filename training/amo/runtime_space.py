@@ -170,22 +170,30 @@ class ProgramSpace:
         J, Jd, free = None, np.zeros((8, self.K)), np.zeros(self.K, dtype=bool)
         valid = np.ones(8, dtype=bool)
         for k in range(self.K):
-            plus, minus = u.copy(), u.copy()
-            plus[k] = min(self._high[k], u[k] + self.step[k])
-            minus[k] = max(self._low[k], u[k] - self.step[k])
-            span = plus[k] - minus[k]
+            # A descriptor quantised in time (attack on ~2.7 ms hops) may not see a small step:
+            # retry once with a four times larger step before calling the column silent.
+            for widen in (1.0, 4.0):
+                plus, minus = u.copy(), u.copy()
+                plus[k] = min(self._high[k], u[k] + widen * self.step[k])
+                minus[k] = max(self._low[k], u[k] - widen * self.step[k])
+                span = plus[k] - minus[k]
+                if span <= 0:
+                    break
+                ap, sp = self.render(plus, pitch)
+                am, sm = self.render(minus, pitch)
+                segments = sp if sp is not None else wf.detect_segments(
+                    excitation(self.gate_seconds + self.tail_seconds + 0.2, self.sample_rate).T, self.sample_rate)
+                (vp, okp), (vm, okm) = wf.measure(ap.T, self.sample_rate, segments), wf.measure(am.T, self.sample_rate, segments)
+                column = (vp - vm) / span
+                if np.any(np.abs(column[okp & okm]) > 1e-9):
+                    break
             if span <= 0:
                 continue
-            ap, sp = self.render(plus, pitch)
-            am, sm = self.render(minus, pitch)
             fp, fm = perceptual.features(ap, self.sample_rate), perceptual.features(am, self.sample_rate)
             if J is None:
                 J = np.zeros((fp.size, self.K))
             J[:, k] = (fp - fm) / span
-            segments = sp if sp is not None else wf.detect_segments(
-                excitation(self.gate_seconds + self.tail_seconds + 0.2, self.sample_rate).T, self.sample_rate)
-            (vp, okp), (vm, okm) = wf.measure(ap.T, self.sample_rate, segments), wf.measure(am.T, self.sample_rate, segments)
-            Jd[:, k] = (vp - vm) / span
+            Jd[:, k] = column
             valid &= okp & okm
             free[k] = True
         Jd[~valid] = 0.0

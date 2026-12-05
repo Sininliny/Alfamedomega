@@ -22,6 +22,15 @@ target_compile_definitions(alfa_tensor_plugin_shell INTERFACE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(alfa_tensor_plugin_shell INTERFACE
     Alfa::tensor alfa_tensor_reference juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography nlohmann_json::nlohmann_json)
+# Trained runtime compiler models of factory sounds (models/runtime/<sound id>.runtime.json,
+# written by training/amo/runtime_factory.py). Each is attached to its factory sound.
+file(GLOB ALFA_FACTORY_RUNTIME_MODELS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/models/runtime/*.runtime.json)
+if(ALFA_FACTORY_RUNTIME_MODELS)
+    juce_add_binary_data(alfa_factory_runtime HEADER_NAME FactoryRuntime.h NAMESPACE FactoryRuntime
+        SOURCES ${ALFA_FACTORY_RUNTIME_MODELS})
+    target_link_libraries(alfa_tensor_plugin_shell INTERFACE alfa_factory_runtime)
+    target_compile_definitions(alfa_tensor_plugin_shell INTERFACE ALFA_FACTORY_RUNTIME_MODELS=1)
+endif()
 add_library(Alfa::tensorHost ALIAS alfa_tensor_plugin_shell)
 if(ALFA_BUILD_TESTS)
     alfa_add_test(alfa_tensor_host_tests SOURCES

@@ -12,6 +12,10 @@
 #include <utility>
 #include <vector>
 
+#if ALFA_FACTORY_RUNTIME_MODELS
+#include "FactoryRuntime.h"
+#endif
+
 namespace alfa::tensorhost
 {
 namespace
@@ -310,6 +314,29 @@ FactoryProgram fx(std::string id, std::string name, std::string description, Bui
     j["preset"] = {{"schema", "amo.preset/1"}, {"id", id}, {"name", name}, {"category", "FX"}};
     return {std::move(id), std::move(name), "FX", std::move(description), j.dump(2)};
 }
+// A trained runtime compiler model (training/amo/runtime_factory.py) reads the eight wave feature
+// knobs and, where the teacher found pitch-dependent directions, the voice rows. It predicts the
+// base tensors; X matrices and locks still apply on top. Without a model file the sound keeps its
+// static tensors and any linear wave_features fallback.
+void attachRuntimeModel([[maybe_unused]] const std::string& id, [[maybe_unused]] Json& data)
+{
+#if ALFA_FACTORY_RUNTIME_MODELS
+    const auto wanted = id + ".runtime.json";
+    for (int i = 0; i < FactoryRuntime::namedResourceListSize; ++i)
+    {
+        if (wanted != FactoryRuntime::originalFilenames[i])
+            continue;
+        int size = 0;
+        const auto* bytes = FactoryRuntime::getNamedResource(FactoryRuntime::namedResourceList[i], size);
+        if (bytes == nullptr || size <= 0)
+            return;
+        auto model = Json::parse(std::string_view(bytes, static_cast<std::size_t>(size)));
+        model.erase("training"); // provenance stays in the repository file, not in every preset
+        data["runtimeModel"] = std::move(model);
+        return;
+    }
+#endif
+}
 std::vector<FactoryProgram> makePrograms()
 {
     std::vector<FactoryProgram> programs;
@@ -404,6 +431,7 @@ std::vector<FactoryProgram> makePrograms()
         auto data = Json::parse(program.document);
         data["tier"] = "Standard";
         data["scalar_type"] = "float32";
+        attachRuntimeModel(program.id, data);
         program.document = data.dump(2);
     }
     return programs;

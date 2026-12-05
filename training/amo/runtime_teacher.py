@@ -13,8 +13,9 @@ coordinates u*(c, q). It works on any `space` object with:
 1. Single-knob paths: from u0, integrate the main-direction teacher of knob k towards the
    descriptor value whose percentile is clip(P(d0) + gain * c), for c = +1 and -1, with
    re-linearisation every step and coordinates that would leave their bounds frozen.
-2. Combination: u_c = u0 + sum_k (path_k(c_k) - u0), then one Gauss-Newton step in the
-   metric M on the turned descriptors only (percentile units), then clip and measure.
+2. Combination: u_c = u0 + sum_k (path_k(c_k) - u0), clipped. An optional Gauss-Newton step in
+   the metric M on the turned descriptors (percentile units) exists, but is off by default: it
+   made the teacher discontinuous in c (ill-conditioned Jacobians), which the model cannot learn.
 """
 import math
 
@@ -45,74 +46,97 @@ def _directions(space, u, pitch, *, hold_others=0.0):
     return directions, active, (Jd, U, S, lam, free)
 
 
-def knob_path(space, pitch, k, sign, *, steps=8, d0=None, hold_others=0.0):
-    """Path [steps + 1, K] for knob k at c = sign (+1 or -1); stops early when blocked.
+def knob_path(space, pitch, k, sign, *, max_steps=24, max_step_fraction=0.1, d0=None,
+              hold_others=0.0, tolerance=0.02):
+    """Path for knob k at c = sign (+1 or -1), parametrised by measured progress.
 
-    Returns (path, reached) where reached in [0, 1] is the fraction of the requested
-    descriptor move the integration could follow before the knob became inactive or every
-    useful coordinate hit a bound. Path points beyond that repeat the last point, so
-    path_k(c) interpolates to a held value instead of extrapolating.
+    Each step follows the main-direction teacher of knob k towards the descriptor value whose
+    percentile is clip(P(d0) + gain * sign), but no coordinate moves more than
+    `max_step_fraction` of its span per step (trust region): where the descriptor is weakly
+    sensitive the unit-move direction is huge, and an unlimited step would jump a coordinate to
+    its bound for an almost-zero knob turn. Coordinates that would leave their bounds are frozen.
+    After every step the render is measured and progress f = (P(d) - P0) / (goal - P0) recorded
+    as a running maximum, so f is nondecreasing.
+
+    Returns (fractions [n], points [n, K], reached) with fractions[0] = 0 at u0. `path_point`
+    interpolates u at f = |c| and holds the last point beyond `reached`.
     """
     if sign not in (1, -1):
         raise ValueError("sign must be +1 or -1")
     low, high = space.u_bounds()
+    span = np.maximum(high - low, 1e-12)
     if d0 is None:
         d0, _ = space.measure(space.u0, pitch)
     p0 = float(space.calibration.percentile(d0)[k])
-    goal = _inverse_percentile(space.calibration, k, p0 + GAIN * sign)
-    amount = goal - float(d0[k])
+    goal_p = float(np.clip(p0 + GAIN * sign, 0, 1))
     u = np.asarray(space.u0, dtype=np.float64).copy()
-    path, reached = [u.copy()], 0.0
-    if abs(amount) < 1e-12:
-        return np.repeat(u[None], steps + 1, axis=0), 0.0
-    for _ in range(steps):
+    fractions, points = [0.0], [u.copy()]
+    if abs(goal_p - p0) < 1e-6:
+        return np.array(fractions), np.array(points), 0.0
+    goal = _inverse_percentile(space.calibration, k, goal_p)
+    best, stalled, current = 0.0, 0, float(d0[k])
+    for step in range(max_steps):
         Jd, U, S, lam, free = space.jacobian(u, pitch)
         free = np.asarray(free, dtype=bool).copy()
+        remaining = goal - current
+        move, active = None, np.zeros(8, dtype=bool)
         for _attempt in range(u.size + 1):
             directions, active = wf.teacher_directions(Jd, U, S, lam, free, hold_others=hold_others)
             if not active[k]:
                 break
-            move = (amount / steps) * directions[:, k]
+            move = remaining * directions[:, k]
             blocked = free & (((u >= high - 1e-12) & (move > 0)) | ((u <= low + 1e-12) & (move < 0)))
             if not blocked.any():
                 break
             free &= ~blocked
-        else:
-            active = np.zeros(8, dtype=bool)
-        if not active[k]:
+        if not active[k] or move is None:
             break
-        proposed = np.clip(u + move, low, high)
-        full = np.linalg.norm(move)
-        done = np.linalg.norm(proposed - u) / full if full > 0 else 0.0
+        scale = min(1.0, max_step_fraction / max(float(np.max(np.abs(move) / span)), 1e-12))
+        proposed = np.clip(u + scale * move, low, high)
+        if np.max(np.abs(proposed - u) / span) < 1e-6:
+            break
         u = proposed
-        path.append(u.copy())
-        reached += done / steps
-        if done < 0.5:
+        values, valid = space.measure(u, pitch)
+        if not valid[k]:
             break
-    while len(path) < steps + 1:
-        path.append(path[-1].copy())
-    return np.array(path), float(min(reached, 1.0))
+        current = float(values[k])
+        progress = (float(space.calibration.percentile(values)[k]) - p0) / (goal_p - p0)
+        if progress > best + 1e-3:
+            best, stalled = min(progress, 1.0), 0
+            fractions.append(best)
+            points.append(u.copy())
+        else:
+            stalled += 1
+            if stalled >= 2:
+                break
+        if best >= 1.0 - tolerance:
+            break
+    return np.array(fractions), np.array(points), float(best)
 
 
-def knob_paths(space, pitch, *, steps=8, hold_others=0.0):
-    """All single-knob paths at one pitch: {(k, sign): (path, reached)} plus d0 and valid."""
+def knob_paths(space, pitch, *, hold_others=0.0, **options):
+    """All single-knob paths at one pitch: {(k, sign): (fractions, points, reached)} plus d0."""
     d0, valid = space.measure(space.u0, pitch)
     paths = {}
+    u0 = np.asarray(space.u0, float)
     for k in range(8):
         for sign in (1, -1):
             if not valid[k]:
-                paths[(k, sign)] = (np.repeat(np.asarray(space.u0, float)[None], steps + 1, axis=0), 0.0)
+                paths[(k, sign)] = (np.array([0.0]), u0[None].copy(), 0.0)
                 continue
-            paths[(k, sign)] = knob_path(space, pitch, k, sign, steps=steps, d0=d0, hold_others=hold_others)
-    return {"pitch": pitch, "d0": d0, "valid": valid, "paths": paths, "steps": steps}
+            paths[(k, sign)] = knob_path(space, pitch, k, sign, d0=d0, hold_others=hold_others, **options)
+    return {"pitch": pitch, "d0": d0, "valid": valid, "paths": paths}
 
 
 def path_point(path, c):
-    """Linear interpolation along a path at |c| in [0, 1]."""
-    steps = path.shape[0] - 1
-    s = min(abs(float(c)), 1.0) * steps
-    i = min(int(math.floor(s)), steps - 1)
-    return path[i] + (s - i) * (path[i + 1] - path[i])
+    """u at progress |c| along a (fractions, points, reached) path; held beyond its end."""
+    fractions, points = path[0], path[1]
+    f = min(abs(float(c)), float(fractions[-1]))
+    if fractions.size == 1:
+        return points[0].copy()
+    i = int(np.clip(np.searchsorted(fractions, f, side="right") - 1, 0, fractions.size - 2))
+    a = (f - fractions[i]) / max(fractions[i + 1] - fractions[i], 1e-12)
+    return points[i] + min(a, 1.0) * (points[i + 1] - points[i])
 
 
 def compose(table, u0, c):
@@ -120,8 +144,7 @@ def compose(table, u0, c):
     u = np.asarray(u0, dtype=np.float64).copy()
     for k in range(8):
         if c[k] != 0:
-            path, _ = table["paths"][(k, 1 if c[k] > 0 else -1)]
-            u += path_point(path, c[k]) - u0
+            u += path_point(table["paths"][(k, 1 if c[k] > 0 else -1)], c[k]) - u0
     return u
 
 
@@ -133,7 +156,7 @@ def reachable_target(table, calibration, c):
     Returns (target [8], turned [8]); knobs with no reachable move are not turned.
     """
     c = np.asarray(c, dtype=np.float64)
-    reach = np.array([table["paths"][(k, 1 if c[k] >= 0 else -1)][1] for k in range(8)])
+    reach = np.array([table["paths"][(k, 1 if c[k] >= 0 else -1)][2] for k in range(8)])
     p0 = calibration.percentile(table["d0"])
     turned = (np.abs(c) > 1e-6) & np.asarray(table["valid"], bool) & (reach > 0)
     return np.clip(p0 + GAIN * c * reach, 0, 1), turned
@@ -166,7 +189,7 @@ def gauss_newton(space, u, pitch, c, table, jacobian, *, epsilon=1e-4):
     return np.clip(u + delta, low, high), error, values
 
 
-def teacher_point(space, table, c, jacobian0, *, correct=True):
+def teacher_point(space, table, c, jacobian0, *, correct=False):
     """u*(c) at the table's pitch, its residual percentile error and a sample weight."""
     c = np.clip(np.asarray(c, dtype=np.float64), -1, 1)
     low, high = space.u_bounds()
@@ -184,7 +207,7 @@ def teacher_point(space, table, c, jacobian0, *, correct=True):
 
 
 def direction_agreement(tables, space):
-    """Smallest cosine between the u0 teacher directions of each knob across pitches.
+    """Smallest cosine between the first-step directions of each knob across pitches.
 
     Used to decide whether the runtime model needs MIDI pitch (RUNTIME-DESIGN.md §3.3).
     Returns (min cosine over active knobs, per-knob minimum, max endpoint spread in u).
@@ -192,17 +215,19 @@ def direction_agreement(tables, space):
     per_knob = np.ones(8)
     spread = 0.0
     for k in range(8):
-        vectors, ends = [], []
-        for table in tables:
-            path, reached = table["paths"][(k, 1)]
-            step = path[1] - path[0]
-            if reached > 0 and np.linalg.norm(step) > 0:
-                vectors.append(step / np.linalg.norm(step))
-                ends.append(path[-1])
-        for i in range(len(vectors)):
-            for j in range(i + 1, len(vectors)):
-                per_knob[k] = min(per_knob[k], float(vectors[i] @ vectors[j]))
-                spread = max(spread, float(np.abs(ends[i] - ends[j]).max()))
+        for sign in (1, -1):
+            vectors, ends = [], []
+            for table in tables:
+                fractions, points, reached = table["paths"][(k, sign)]
+                if reached > 0 and points.shape[0] > 1:
+                    step = points[1] - points[0]
+                    if np.linalg.norm(step) > 0:
+                        vectors.append(step / np.linalg.norm(step))
+                        ends.append(points[-1])
+            for i in range(len(vectors)):
+                for j in range(i + 1, len(vectors)):
+                    per_knob[k] = min(per_knob[k], float(vectors[i] @ vectors[j]))
+                    spread = max(spread, float(np.abs(ends[i] - ends[j]).max()))
     return float(per_knob.min()), per_knob, spread
 
 
