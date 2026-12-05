@@ -1,0 +1,4166 @@
+{
+  "schema": "amo.factory-wave-report/1",
+  "step": 0.04,
+  "ridge": 0.05,
+  "gain": 0.35,
+  "background_per_sound": 24,
+  "sounds": [
+    {
+      "id": "audio-motion-field",
+      "groups": [
+        "attack",
+        "decay",
+        "sustain",
+        "release",
+        "Shared biquad cutoff",
+        "Shared biquad Q",
+        "Input stereo width"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.88,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.087,
+              "move_minus": -0.729,
+              "other": 0.916
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.087,
+              "move_minus": -0.806,
+              "other": 0.261
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5384615384615384,
+              "move_plus": 0.086,
+              "move_minus": -0.281,
+              "other": 0.261
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.084,
+              "move_minus": -0.263,
+              "other": 0.255
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.061,
+              "move_minus": -0.118,
+              "other": 0.214
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.034,
+              "move_minus": -0.063,
+              "other": 0.165
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.024,
+              "move_minus": -0.028,
+              "other": 0.079
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.019,
+              "move_minus": -0.021,
+              "other": 0.055
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.043,
+              "move_minus": -0.065,
+              "other": 0.226
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.026,
+              "move_minus": -0.055,
+              "other": 0.203
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.02,
+              "move_minus": -0.064,
+              "other": 0.155
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.019,
+              "move_minus": -0.081,
+              "other": 0.092
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.019,
+              "move_minus": -0.051,
+              "other": 0.068
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.21406611592995084,
+              "move_plus": 0.018,
+              "move_minus": -0.029,
+              "other": 0.068
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.016,
+              "move_minus": -0.021,
+              "other": 0.057
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.013,
+              "move_minus": -0.015,
+              "other": 0.027
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.016,
+              "move_minus": -0.012,
+              "other": 0.137
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.01,
+              "move_minus": -0.016,
+              "other": 0.052
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.011,
+              "move_minus": -0.019,
+              "other": 0.048
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.013,
+              "move_minus": -0.075,
+              "other": 0.042
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.30356658043668966,
+              "move_plus": 0.013,
+              "move_minus": -0.067,
+              "other": 0.039
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.013,
+              "move_minus": -0.045,
+              "other": 0.036
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.011,
+              "move_minus": -0.017,
+              "other": 0.017
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.008,
+              "move_minus": -0.012,
+              "other": 0.017
+            }
+          ]
+        },
+        "attack": {
+          "kept": true,
+          "percentile": 0.492,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.068,
+          "move_minus": -0.184,
+          "other": 0.134
+        },
+        "sustain": {
+          "kept": true,
+          "percentile": 0.696,
+          "hold_others": 0.0,
+          "scale": 0.5,
+          "move_plus": 0.212,
+          "move_minus": -0.146,
+          "other": 0.152
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.785,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "noisiness": {
+          "kept": true,
+          "percentile": 0.433,
+          "hold_others": 0.0,
+          "scale": 0.5,
+          "move_plus": 0.085,
+          "move_minus": -0.21,
+          "other": 0.22
+        },
+        "roughness": {
+          "kept": true,
+          "percentile": 0.08,
+          "hold_others": 0.0,
+          "scale": 0.07500000000000001,
+          "move_plus": 0.026,
+          "move_minus": -0.04,
+          "other": 0.053
+        },
+        "motion": {
+          "kept": true,
+          "percentile": 0.36,
+          "hold_others": 1.0,
+          "scale": 0.25,
+          "move_plus": 0.091,
+          "move_minus": -0.147,
+          "other": 0.098
+        },
+        "width": {
+          "kept": true,
+          "percentile": 0.642,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.081,
+          "move_minus": -0.357,
+          "other": 0.071
+        }
+      }
+    },
+    {
+      "id": "fir-sculpt",
+      "groups": [],
+      "knobs": {},
+      "note": "no editable parameters; the knobs stay inactive"
+    },
+    {
+      "id": "glass-partials",
+      "groups": [
+        "attack",
+        "decay",
+        "sustain",
+        "release",
+        "Shared biquad cutoff",
+        "Shared biquad Q"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": true,
+          "percentile": 0.855,
+          "hold_others": 1.0,
+          "scale": 0.5,
+          "move_plus": 0.052,
+          "move_minus": -0.074,
+          "other": 0.06
+        },
+        "attack": {
+          "kept": false,
+          "percentile": 0.575,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "sustain": {
+          "kept": true,
+          "percentile": 0.532,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.068,
+          "move_minus": -0.507,
+          "other": 0.238
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.66,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "noisiness": {
+          "kept": false,
+          "percentile": 0.48,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.107,
+              "move_minus": -0.029,
+              "other": 0.512
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.106,
+              "move_minus": -0.04,
+              "other": 0.511
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.107,
+              "move_minus": -0.043,
+              "other": 0.509
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.4480125917080584,
+              "move_plus": 0.107,
+              "move_minus": -0.043,
+              "other": 0.509
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.086,
+              "move_minus": -0.043,
+              "other": 0.507
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.074,
+              "move_minus": -0.041,
+              "other": 0.505
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.06,
+              "move_minus": -0.035,
+              "other": 0.12
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.038,
+              "move_minus": -0.022,
+              "other": 0.105
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.088,
+              "move_minus": -0.303,
+              "other": 0.658
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.077,
+              "move_minus": -0.286,
+              "other": 0.521
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.071,
+              "move_minus": -0.237,
+              "other": 0.516
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.067,
+              "move_minus": -0.128,
+              "other": 0.505
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.061,
+              "move_minus": -0.099,
+              "other": 0.137
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.042,
+              "move_minus": -0.045,
+              "other": 0.107
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.035,
+              "move_minus": -0.022,
+              "other": 0.055
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": -0.017,
+              "move_minus": -0.425,
+              "other": 0.322
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.002,
+              "move_minus": -0.411,
+              "other": 0.281
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.002,
+              "move_minus": -0.406,
+              "other": 0.245
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.0,
+              "move_minus": -0.357,
+              "other": 0.212
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.007,
+              "move_minus": -0.265,
+              "other": 0.145
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.014,
+              "move_minus": -0.119,
+              "other": 0.09
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.016,
+              "move_minus": -0.065,
+              "other": 0.067
+            }
+          ]
+        },
+        "roughness": {
+          "kept": false,
+          "percentile": 0.342,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.658,
+              "move_minus": -0.021,
+              "other": 0.845
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.658,
+              "move_minus": -0.025,
+              "other": 0.526
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.653,
+              "move_minus": -0.028,
+              "other": 0.522
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.385,
+              "move_minus": -0.03,
+              "other": 0.517
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.321,
+              "move_minus": -0.031,
+              "other": 0.515
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.2438638229062044,
+              "move_plus": 0.315,
+              "move_minus": -0.031,
+              "other": 0.514
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.154,
+              "move_minus": -0.03,
+              "other": 0.511
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.109,
+              "move_minus": -0.027,
+              "other": 0.221
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": -0.016,
+              "move_minus": -0.004,
+              "other": 0.375
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": -0.003,
+              "move_minus": -0.023,
+              "other": 0.265
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.035,
+              "move_minus": -0.029,
+              "other": 0.383
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.07,
+              "move_minus": -0.03,
+              "other": 0.783
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.078,
+              "move_minus": -0.028,
+              "other": 0.783
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.076,
+              "move_minus": -0.024,
+              "other": 0.258
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.066,
+              "move_minus": -0.021,
+              "other": 0.122
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": -0.017,
+              "move_minus": -0.004,
+              "other": 0.375
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.023,
+              "move_minus": -0.016,
+              "other": 0.302
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": -0.02,
+              "move_minus": -0.024,
+              "other": 0.25
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.002,
+              "move_minus": -0.026,
+              "other": 0.16
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.036,
+              "move_minus": -0.025,
+              "other": 0.309
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.063,
+              "move_minus": -0.022,
+              "other": 0.205
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.046,
+              "move_minus": -0.017,
+              "other": 0.108
+            }
+          ]
+        },
+        "motion": {
+          "kept": false,
+          "percentile": 0.217,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.783,
+              "move_minus": 0.018,
+              "other": 0.838
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.783,
+              "move_minus": 0.003,
+              "other": 0.838
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.783,
+              "move_minus": -0.003,
+              "other": 0.838
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.144,
+              "move_minus": -0.01,
+              "other": 0.658
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.11,
+              "move_minus": -0.017,
+              "other": 0.652
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.21181818181818182,
+              "move_plus": 0.106,
+              "move_minus": -0.018,
+              "other": 0.649
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.281,
+              "move_minus": -0.019,
+              "other": 0.515
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.233,
+              "move_minus": -0.019,
+              "other": 0.506
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": -0.019,
+              "move_minus": 0.058,
+              "other": 0.375
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": -0.019,
+              "move_minus": 0.047,
+              "other": 0.158
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": -0.007,
+              "move_minus": 0.016,
+              "other": 0.068
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.21,
+              "move_minus": -0.003,
+              "other": 0.05
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.783,
+              "move_minus": -0.008,
+              "other": 0.045
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1904761904761905,
+              "move_plus": 0.783,
+              "move_minus": -0.01,
+              "other": 0.068
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.233,
+              "move_minus": -0.011,
+              "other": 0.061
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.112,
+              "move_minus": -0.009,
+              "other": 0.035
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": -0.019,
+              "move_minus": 0.057,
+              "other": 0.375
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.02,
+              "move_minus": 0.059,
+              "other": 0.16
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": -0.018,
+              "move_minus": 0.043,
+              "other": 0.061
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.002,
+              "move_minus": 0.011,
+              "other": 0.038
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.25,
+              "move_minus": -0.003,
+              "other": 0.023
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1904761904761905,
+              "move_plus": 0.783,
+              "move_minus": -0.006,
+              "other": 0.041
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.194,
+              "move_minus": -0.006,
+              "other": 0.034
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.105,
+              "move_minus": -0.006,
+              "other": 0.023
+            }
+          ]
+        },
+        "width": {
+          "kept": false,
+          "percentile": 0.285,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        }
+      }
+    },
+    {
+      "id": "harmonic-field",
+      "groups": [
+        "attack",
+        "decay",
+        "sustain",
+        "release",
+        "Shared biquad cutoff",
+        "Shared biquad Q"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.731,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.091,
+              "move_minus": -0.053,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.081,
+              "move_minus": -0.058,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": -0.129,
+              "move_minus": -0.062,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.021,
+              "move_minus": -0.054,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.031,
+              "move_minus": -0.04,
+              "other": 0.23
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.02,
+              "move_minus": -0.024,
+              "other": 0.186
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.14255845175280685,
+              "move_plus": 0.02,
+              "move_minus": -0.022,
+              "other": 0.183
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.016,
+              "move_minus": -0.017,
+              "other": 0.153
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.107,
+              "move_minus": -0.028,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.089,
+              "move_minus": -0.034,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.08,
+              "move_minus": -0.043,
+              "other": 0.224
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": -0.094,
+              "move_minus": -0.046,
+              "other": 0.188
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.028,
+              "move_minus": -0.038,
+              "other": 0.167
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.024,
+              "move_minus": -0.023,
+              "other": 0.142
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.11048071146226623,
+              "move_plus": 0.02,
+              "move_minus": -0.016,
+              "other": 0.119
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.018,
+              "move_minus": -0.014,
+              "other": 0.107
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.107,
+              "move_minus": -0.018,
+              "other": 0.234
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.089,
+              "move_minus": -0.027,
+              "other": 0.225
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.08,
+              "move_minus": -0.036,
+              "other": 0.197
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.115,
+              "move_minus": -0.039,
+              "other": 0.179
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.02,
+              "move_minus": -0.03,
+              "other": 0.149
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.025,
+              "move_minus": -0.019,
+              "other": 0.095
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.12611660919076267,
+              "move_plus": 0.022,
+              "move_minus": -0.014,
+              "other": 0.074
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.018,
+              "move_minus": -0.013,
+              "other": 0.049
+            }
+          ]
+        },
+        "attack": {
+          "kept": true,
+          "percentile": 0.492,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.108,
+          "move_minus": -0.168,
+          "other": 0.143
+        },
+        "sustain": {
+          "kept": true,
+          "percentile": 0.759,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.241,
+          "move_minus": -0.75,
+          "other": 0.281
+        },
+        "tail": {
+          "kept": true,
+          "percentile": 0.557,
+          "hold_others": 0.0,
+          "scale": 0.5,
+          "move_plus": 0.026,
+          "move_minus": -0.089,
+          "other": 0.092
+        },
+        "noisiness": {
+          "kept": true,
+          "percentile": 0.238,
+          "hold_others": 1.0,
+          "scale": 0.15,
+          "move_plus": 0.141,
+          "move_minus": -0.143,
+          "other": 0.166
+        },
+        "roughness": {
+          "kept": false,
+          "percentile": 0.04,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.041,
+              "move_minus": -0.022,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.041,
+              "move_minus": -0.023,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.043,
+              "move_minus": -0.024,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.044,
+              "move_minus": -0.024,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.043,
+              "move_minus": -0.023,
+              "other": 0.231
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.042,
+              "move_minus": -0.02,
+              "other": 0.185
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.13745084135686805,
+              "move_plus": 0.042,
+              "move_minus": -0.019,
+              "other": 0.179
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.037,
+              "move_minus": -0.015,
+              "other": 0.152
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.041,
+              "move_minus": 0.041,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.041,
+              "move_minus": 0.03,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.04,
+              "move_minus": 0.001,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.039,
+              "move_minus": -0.009,
+              "other": 0.232
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.04,
+              "move_minus": -0.014,
+              "other": 0.197
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.041,
+              "move_minus": -0.018,
+              "other": 0.164
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.041,
+              "move_minus": -0.017,
+              "other": 0.145
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.06356382978723404,
+              "move_plus": 0.04,
+              "move_minus": -0.014,
+              "other": 0.109
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.033,
+              "move_minus": 0.044,
+              "other": 0.241
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.038,
+              "move_minus": 0.036,
+              "other": 0.241
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.038,
+              "move_minus": 0.025,
+              "other": 0.234
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.041,
+              "move_minus": 0.002,
+              "other": 0.224
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.041,
+              "move_minus": -0.007,
+              "other": 0.197
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.04,
+              "move_minus": -0.013,
+              "other": 0.169
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.04,
+              "move_minus": -0.013,
+              "other": 0.121
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.06356382978723406,
+              "move_plus": 0.04,
+              "move_minus": -0.011,
+              "other": 0.074
+            }
+          ]
+        },
+        "motion": {
+          "kept": false,
+          "percentile": 0.533,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.04,
+              "move_minus": -0.02,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.04,
+              "move_minus": -0.035,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.04,
+              "move_minus": -0.034,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.039,
+              "move_minus": -0.035,
+              "other": 0.241
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.039,
+              "move_minus": -0.036,
+              "other": 0.222
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.039,
+              "move_minus": -0.035,
+              "other": 0.177
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.039,
+              "move_minus": -0.03,
+              "other": 0.149
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.07839172823200831,
+              "move_plus": 0.038,
+              "move_minus": -0.025,
+              "other": 0.142
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.04,
+              "move_minus": -0.001,
+              "other": 0.241
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.04,
+              "move_minus": -0.033,
+              "other": 0.23
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.04,
+              "move_minus": -0.021,
+              "other": 0.225
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.039,
+              "move_minus": -0.024,
+              "other": 0.198
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.039,
+              "move_minus": -0.029,
+              "other": 0.183
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.039,
+              "move_minus": -0.032,
+              "other": 0.145
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.039,
+              "move_minus": -0.026,
+              "other": 0.102
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.07173481562457974,
+              "move_plus": 0.038,
+              "move_minus": -0.021,
+              "other": 0.094
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.04,
+              "move_minus": 0.012,
+              "other": 0.241
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.04,
+              "move_minus": -0.034,
+              "other": 0.241
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.04,
+              "move_minus": -0.016,
+              "other": 0.233
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.039,
+              "move_minus": -0.018,
+              "other": 0.224
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.039,
+              "move_minus": -0.023,
+              "other": 0.195
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.039,
+              "move_minus": -0.029,
+              "other": 0.163
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.039,
+              "move_minus": -0.024,
+              "other": 0.113
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.06845208320780395,
+              "move_plus": 0.038,
+              "move_minus": -0.02,
+              "other": 0.08
+            }
+          ]
+        },
+        "width": {
+          "kept": false,
+          "percentile": 0.285,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        }
+      }
+    },
+    {
+      "id": "moving-delay",
+      "groups": [
+        "Base delay",
+        "Depth",
+        "Modulation rate",
+        "Wet mix",
+        "Feedback"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.04,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.382,
+              "move_minus": 0.073,
+              "other": 0.581
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.382,
+              "move_minus": -0.004,
+              "other": 0.581
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5834287444643971,
+              "move_plus": 0.414,
+              "move_minus": -0.014,
+              "other": 0.646
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.422,
+              "move_minus": -0.026,
+              "other": 0.641
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.413,
+              "move_minus": -0.03,
+              "other": 0.544
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.321,
+              "move_minus": -0.03,
+              "other": 0.48
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.073,
+              "move_minus": -0.024,
+              "other": 0.367
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.053,
+              "move_minus": -0.017,
+              "other": 0.072
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.531,
+              "move_minus": -0.03,
+              "other": 0.797
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.9999999999999992,
+              "move_plus": 0.531,
+              "move_minus": -0.03,
+              "other": 0.797
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.556,
+              "move_minus": 0.325,
+              "other": 0.809
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.555,
+              "move_minus": 0.75,
+              "other": 0.877
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.54,
+              "move_minus": 0.562,
+              "other": 0.849
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.327,
+              "move_minus": 0.323,
+              "other": 0.827
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.034,
+              "move_minus": 0.04,
+              "other": 0.568
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.016,
+              "move_minus": 0.009,
+              "other": 0.072
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.523,
+              "move_minus": -0.025,
+              "other": 0.835
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.9999999999999992,
+              "move_plus": 0.523,
+              "move_minus": -0.025,
+              "other": 0.835
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.565,
+              "move_minus": 0.109,
+              "other": 0.801
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.566,
+              "move_minus": 0.609,
+              "other": 0.875
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.543,
+              "move_minus": 0.573,
+              "other": 0.852
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.321,
+              "move_minus": 0.417,
+              "other": 0.833
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.033,
+              "move_minus": 0.067,
+              "other": 0.737
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.012,
+              "move_minus": 0.017,
+              "other": 0.096
+            }
+          ]
+        },
+        "attack": {
+          "kept": true,
+          "percentile": 0.611,
+          "hold_others": 1.0,
+          "scale": 0.1,
+          "move_plus": 0.049,
+          "move_minus": -0.021,
+          "other": 0.029
+        },
+        "sustain": {
+          "kept": false,
+          "percentile": 0.422,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.175,
+              "move_minus": -0.08,
+              "other": 0.598
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": -0.056,
+              "move_minus": -0.08,
+              "other": 0.96
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5605665246256146,
+              "move_plus": 0.093,
+              "move_minus": -0.104,
+              "other": 0.974
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.108,
+              "move_minus": -0.105,
+              "other": 0.904
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": -0.102,
+              "move_minus": 0.014,
+              "other": 0.779
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": -0.098,
+              "move_minus": 0.013,
+              "other": 0.392
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": -0.103,
+              "move_minus": -0.027,
+              "other": 0.126
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": -0.024,
+              "move_minus": -0.017,
+              "other": 0.075
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.101,
+              "move_minus": -0.08,
+              "other": 0.937
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.106,
+              "move_minus": -0.08,
+              "other": 0.96
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.115,
+              "move_minus": -0.032,
+              "other": 0.806
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": -0.04,
+              "move_minus": -0.104,
+              "other": 0.983
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.29472957225531626,
+              "move_plus": -0.021,
+              "move_minus": -0.063,
+              "other": 0.979
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.056,
+              "move_minus": -0.053,
+              "other": 0.897
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": -0.033,
+              "move_minus": 0.058,
+              "other": 0.777
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": -0.04,
+              "move_minus": 0.009,
+              "other": 0.249
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.078,
+              "move_minus": -0.08,
+              "other": 0.985
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.018,
+              "move_minus": -0.08,
+              "other": 0.847
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.062,
+              "move_minus": -0.045,
+              "other": 0.975
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.045,
+              "move_minus": -0.095,
+              "other": 0.983
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.2862357672268565,
+              "move_plus": -0.096,
+              "move_minus": -0.068,
+              "other": 0.978
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.025,
+              "move_minus": -0.042,
+              "other": 0.918
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": -0.086,
+              "move_minus": 0.054,
+              "other": 0.836
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": -0.015,
+              "move_minus": 0.041,
+              "other": 0.379
+            }
+          ]
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.305,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.234,
+              "move_minus": -0.185,
+              "other": 0.641
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.212,
+              "move_minus": -0.26,
+              "other": 0.877
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.242,
+              "move_minus": -0.23,
+              "other": 0.89
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.257,
+              "move_minus": -0.185,
+              "other": 0.858
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.34396843501392754,
+              "move_plus": 0.257,
+              "move_minus": -0.185,
+              "other": 0.857
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.107,
+              "move_minus": -0.125,
+              "other": 0.808
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.056,
+              "move_minus": -0.066,
+              "other": 0.376
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.028,
+              "move_minus": -0.043,
+              "other": 0.093
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.055,
+              "move_minus": -0.185,
+              "other": 0.637
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.241,
+              "move_minus": -0.299,
+              "other": 0.811
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.223,
+              "move_minus": -0.23,
+              "other": 0.973
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.36252514182368956,
+              "move_plus": 0.253,
+              "move_minus": -0.185,
+              "other": 0.893
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.219,
+              "move_minus": -0.159,
+              "other": 0.887
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.106,
+              "move_minus": -0.125,
+              "other": 0.85
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.048,
+              "move_minus": -0.066,
+              "other": 0.517
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.028,
+              "move_minus": -0.043,
+              "other": 0.085
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.055,
+              "move_minus": -0.23,
+              "other": 0.581
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.205,
+              "move_minus": -0.285,
+              "other": 0.845
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.247,
+              "move_minus": -0.23,
+              "other": 0.898
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.375869148230469,
+              "move_plus": 0.255,
+              "move_minus": -0.185,
+              "other": 0.88
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.197,
+              "move_minus": -0.185,
+              "other": 0.873
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.092,
+              "move_minus": -0.105,
+              "other": 0.839
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.048,
+              "move_minus": -0.066,
+              "other": 0.372
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.028,
+              "move_minus": -0.043,
+              "other": 0.074
+            }
+          ]
+        },
+        "noisiness": {
+          "kept": false,
+          "percentile": 0.892,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.006,
+              "move_minus": 0.101,
+              "other": 0.522
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.105,
+              "move_minus": 0.078,
+              "other": 0.882
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.107,
+              "move_minus": 0.094,
+              "other": 0.848
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.108,
+              "move_minus": 0.035,
+              "other": 0.846
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.1,
+              "move_minus": -0.116,
+              "other": 0.839
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": -0.013,
+              "move_minus": -0.013,
+              "other": 0.498
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.078,
+              "move_minus": -0.014,
+              "other": 0.073
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": -0.043,
+              "move_minus": 0.097,
+              "other": 0.799
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": -0.019,
+              "move_minus": 0.101,
+              "other": 0.793
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.107,
+              "move_minus": 0.076,
+              "other": 0.876
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.108,
+              "move_minus": 0.1,
+              "other": 0.885
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.108,
+              "move_minus": 0.069,
+              "other": 0.857
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.072,
+              "move_minus": 0.001,
+              "other": 0.826
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": -0.001,
+              "move_minus": 0.005,
+              "other": 0.393
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": -0.016,
+              "move_minus": -0.017,
+              "other": 0.802
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.149,
+              "move_minus": 0.095,
+              "other": 0.837
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.108,
+              "move_minus": 0.057,
+              "other": 0.843
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.3883596978952317,
+              "move_plus": 0.071,
+              "move_minus": 0.1,
+              "other": 0.902
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.108,
+              "move_minus": 0.099,
+              "other": 0.875
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.108,
+              "move_minus": 0.075,
+              "other": 0.859
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.089,
+              "move_minus": -0.013,
+              "other": 0.837
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": -0.013,
+              "move_minus": -0.001,
+              "other": 0.411
+            }
+          ]
+        },
+        "roughness": {
+          "kept": true,
+          "percentile": 0.598,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.393,
+          "move_minus": -0.166,
+          "other": 0.109
+        },
+        "motion": {
+          "kept": true,
+          "percentile": 0.992,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.008,
+          "move_minus": -0.419,
+          "other": 0.125
+        },
+        "width": {
+          "kept": false,
+          "percentile": 0.285,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        }
+      }
+    },
+    {
+      "id": "short-diffuse-space",
+      "groups": [
+        "Network feedback",
+        "Dry stereo width"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.4,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.038,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.089,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.13,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.16,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.147,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.17328667642384576,
+              "move_plus": 0.116,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.268,
+              "other": 0.35
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.068,
+              "move_minus": -0.079,
+              "other": 0.263
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.038,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.089,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.13,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.16,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.147,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.17328667657175065,
+              "move_plus": 0.116,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.268,
+              "other": 0.35
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.068,
+              "move_minus": -0.079,
+              "other": 0.263
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.038,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.089,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.13,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.16,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.147,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.17328667657373684,
+              "move_plus": 0.116,
+              "move_minus": -0.245,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.268,
+              "other": 0.35
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.068,
+              "move_minus": -0.079,
+              "other": 0.263
+            }
+          ]
+        },
+        "attack": {
+          "kept": false,
+          "percentile": 0.845,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "sustain": {
+          "kept": false,
+          "percentile": 0.068,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.394,
+              "move_minus": 0.093,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.394,
+              "move_minus": 0.059,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.394,
+              "move_minus": 0.024,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.394,
+              "move_minus": -0.013,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.394,
+              "move_minus": -0.025,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.12790697674418605,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.335,
+              "move_minus": -0.038,
+              "other": 0.247
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.394,
+              "move_minus": 0.093,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.394,
+              "move_minus": 0.059,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.394,
+              "move_minus": 0.024,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.394,
+              "move_minus": -0.013,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.394,
+              "move_minus": -0.025,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.12790697674418605,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.335,
+              "move_minus": -0.038,
+              "other": 0.247
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.394,
+              "move_minus": 0.093,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.394,
+              "move_minus": 0.059,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.394,
+              "move_minus": 0.024,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.394,
+              "move_minus": -0.013,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.394,
+              "move_minus": -0.025,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.12790697674418602,
+              "move_plus": 0.394,
+              "move_minus": -0.038,
+              "other": 0.362
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.335,
+              "move_minus": -0.038,
+              "other": 0.247
+            }
+          ]
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.381,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.179,
+              "move_minus": -0.161,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.179,
+              "move_minus": -0.118,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.179,
+              "move_minus": -0.086,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.3537785176111583,
+              "move_plus": 0.179,
+              "move_minus": -0.061,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.175,
+              "move_minus": -0.061,
+              "other": 0.393
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.086,
+              "move_minus": -0.051,
+              "other": 0.318
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.037,
+              "move_minus": -0.027,
+              "other": 0.248
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.017,
+              "move_minus": -0.017,
+              "other": 0.243
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.179,
+              "move_minus": -0.161,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.179,
+              "move_minus": -0.118,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.179,
+              "move_minus": -0.086,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.3537785176111583,
+              "move_plus": 0.179,
+              "move_minus": -0.061,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.175,
+              "move_minus": -0.061,
+              "other": 0.393
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.086,
+              "move_minus": -0.051,
+              "other": 0.318
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.037,
+              "move_minus": -0.027,
+              "other": 0.248
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.017,
+              "move_minus": -0.017,
+              "other": 0.243
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.179,
+              "move_minus": -0.161,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.179,
+              "move_minus": -0.118,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.179,
+              "move_minus": -0.086,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35377851761115836,
+              "move_plus": 0.179,
+              "move_minus": -0.061,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.175,
+              "move_minus": -0.061,
+              "other": 0.393
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.086,
+              "move_minus": -0.051,
+              "other": 0.318
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.037,
+              "move_minus": -0.027,
+              "other": 0.248
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.017,
+              "move_minus": -0.017,
+              "other": 0.243
+            }
+          ]
+        },
+        "noisiness": {
+          "kept": false,
+          "percentile": 0.736,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.023,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.053,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.125,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.114,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.058,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.12790697674418602,
+              "move_plus": 0.049,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.023,
+              "move_minus": -0.149,
+              "other": 0.335
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.023,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.053,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.125,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.114,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.058,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.12790697674418605,
+              "move_plus": 0.049,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.023,
+              "move_minus": -0.149,
+              "other": 0.335
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.023,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.053,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.125,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.114,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.058,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.12790697674418605,
+              "move_plus": 0.049,
+              "move_minus": 0.037,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.023,
+              "move_minus": -0.149,
+              "other": 0.335
+            }
+          ]
+        },
+        "roughness": {
+          "kept": false,
+          "percentile": 0.681,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.13,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.048,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.28135897936407783,
+              "move_plus": 0.046,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.045,
+              "move_minus": -0.111,
+              "other": 0.359
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.04,
+              "move_minus": -0.073,
+              "other": 0.255
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.027,
+              "move_minus": -0.053,
+              "other": 0.245
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.13,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.048,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.2813589791720245,
+              "move_plus": 0.046,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.045,
+              "move_minus": -0.111,
+              "other": 0.359
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.04,
+              "move_minus": -0.073,
+              "other": 0.255
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.027,
+              "move_minus": -0.053,
+              "other": 0.245
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.13,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.096,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.048,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.28135897916944547,
+              "move_plus": 0.046,
+              "move_minus": -0.138,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.045,
+              "move_minus": -0.111,
+              "other": 0.359
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.04,
+              "move_minus": -0.073,
+              "other": 0.255
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.027,
+              "move_minus": -0.053,
+              "other": 0.245
+            }
+          ]
+        },
+        "motion": {
+          "kept": false,
+          "percentile": 0.96,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": -0.225,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": -0.277,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": -0.318,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": -0.263,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": -0.218,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": -0.024,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.12790697674418602,
+              "move_plus": -0.019,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": -0.015,
+              "move_minus": -0.224,
+              "other": 0.335
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": -0.225,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": -0.277,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": -0.318,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": -0.263,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": -0.218,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": -0.024,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.12790697674418602,
+              "move_plus": -0.019,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": -0.015,
+              "move_minus": -0.224,
+              "other": 0.335
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": -0.225,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": -0.277,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": -0.318,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": -0.263,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": -0.218,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": -0.024,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.12790697674418602,
+              "move_plus": -0.019,
+              "move_minus": -0.362,
+              "other": 0.394
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": -0.015,
+              "move_minus": -0.224,
+              "other": 0.335
+            }
+          ]
+        },
+        "width": {
+          "kept": true,
+          "percentile": 0.83,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.17,
+          "move_minus": -0.545,
+          "other": 0.02
+        }
+      }
+    },
+    {
+      "id": "stereo-field",
+      "groups": [
+        "Stereo width"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.251,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "attack": {
+          "kept": false,
+          "percentile": 0.845,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "sustain": {
+          "kept": false,
+          "percentile": 0.259,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.935,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "noisiness": {
+          "kept": false,
+          "percentile": 0.64,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "roughness": {
+          "kept": false,
+          "percentile": 0.894,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "motion": {
+          "kept": false,
+          "percentile": 0.859,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        },
+        "width": {
+          "kept": true,
+          "percentile": 0.83,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.17,
+          "move_minus": -0.545,
+          "other": 0.09
+        }
+      }
+    },
+    {
+      "id": "subharmonic-field",
+      "groups": [
+        "attack",
+        "decay",
+        "sustain",
+        "release",
+        "Shared biquad cutoff",
+        "Shared biquad Q"
+      ],
+      "knobs": {
+        "tilt": {
+          "kept": false,
+          "percentile": 0.12,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.05,
+              "move_minus": -0.008,
+              "other": 0.323
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.05,
+              "move_minus": -0.012,
+              "other": 0.323
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.05,
+              "move_minus": -0.01,
+              "other": 0.262
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.05,
+              "move_minus": -0.007,
+              "other": 0.142
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.294704664045729,
+              "move_plus": 0.05,
+              "move_minus": -0.006,
+              "other": 0.135
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.049,
+              "move_minus": -0.006,
+              "other": 0.113
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.042,
+              "move_minus": -0.005,
+              "other": 0.085
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.034,
+              "move_minus": -0.004,
+              "other": 0.046
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.05,
+              "move_minus": -0.005,
+              "other": 0.323
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.05,
+              "move_minus": -0.009,
+              "other": 0.323
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.05,
+              "move_minus": -0.009,
+              "other": 0.262
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.05,
+              "move_minus": -0.006,
+              "other": 0.157
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.05,
+              "move_minus": -0.005,
+              "other": 0.121
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.2497295140952241,
+              "move_plus": 0.05,
+              "move_minus": -0.005,
+              "other": 0.121
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.044,
+              "move_minus": -0.004,
+              "other": 0.1
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.036,
+              "move_minus": -0.004,
+              "other": 0.077
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.05,
+              "move_minus": -0.006,
+              "other": 0.323
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.05,
+              "move_minus": -0.009,
+              "other": 0.323
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.05,
+              "move_minus": -0.009,
+              "other": 0.262
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.05,
+              "move_minus": -0.006,
+              "other": 0.144
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.05,
+              "move_minus": -0.004,
+              "other": 0.114
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.23102070832321053,
+              "move_plus": 0.05,
+              "move_minus": -0.004,
+              "other": 0.112
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.045,
+              "move_minus": -0.004,
+              "other": 0.087
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.037,
+              "move_minus": -0.003,
+              "other": 0.058
+            }
+          ]
+        },
+        "attack": {
+          "kept": false,
+          "percentile": 0.378,
+          "reason": "another descriptor moved further than this one",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.138,
+              "move_minus": -0.136,
+              "other": 0.252
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.138,
+              "move_minus": -0.129,
+              "other": 0.193
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.138,
+              "move_minus": -0.123,
+              "other": 0.16
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.138,
+              "move_minus": -0.088,
+              "other": 0.158
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.158
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.2423053457184978,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.158
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.048,
+              "other": 0.156
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.049,
+              "move_minus": -0.04,
+              "other": 0.118
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.138,
+              "move_minus": -0.135,
+              "other": 0.188
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.138,
+              "move_minus": -0.129,
+              "other": 0.177
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.138,
+              "move_minus": -0.124,
+              "other": 0.17
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.138,
+              "move_minus": -0.088,
+              "other": 0.143
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.148
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.2423053457184978,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.148
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.048,
+              "other": 0.15
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.049,
+              "move_minus": -0.04,
+              "other": 0.114
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.138,
+              "move_minus": -0.135,
+              "other": 0.179
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.138,
+              "move_minus": -0.129,
+              "other": 0.185
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.138,
+              "move_minus": -0.12,
+              "other": 0.174
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.138,
+              "move_minus": -0.088,
+              "other": 0.141
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.145
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.2423053457184978,
+              "move_plus": 0.138,
+              "move_minus": -0.056,
+              "other": 0.146
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.105,
+              "move_minus": -0.048,
+              "other": 0.149
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.049,
+              "move_minus": -0.04,
+              "other": 0.113
+            }
+          ]
+        },
+        "sustain": {
+          "kept": false,
+          "percentile": 0.6,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.259,
+              "move_minus": -0.083,
+              "other": 0.216
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.144,
+              "move_minus": -0.065,
+              "other": 0.206
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.132,
+              "move_minus": -0.052,
+              "other": 0.199
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.46634346598907805,
+              "move_plus": 0.131,
+              "move_minus": -0.046,
+              "other": 0.198
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.104,
+              "move_minus": -0.042,
+              "other": 0.163
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.091,
+              "move_minus": -0.024,
+              "other": 0.119
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.051,
+              "move_minus": -0.016,
+              "other": 0.086
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.041,
+              "move_minus": -0.01,
+              "other": 0.045
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.26,
+              "move_minus": -0.083,
+              "other": 0.217
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.145,
+              "move_minus": -0.065,
+              "other": 0.205
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.133,
+              "move_minus": -0.052,
+              "other": 0.199
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.471462075908391,
+              "move_plus": 0.131,
+              "move_minus": -0.05,
+              "other": 0.198
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.105,
+              "move_minus": -0.043,
+              "other": 0.162
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.091,
+              "move_minus": -0.026,
+              "other": 0.118
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.051,
+              "move_minus": -0.016,
+              "other": 0.085
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.041,
+              "move_minus": -0.01,
+              "other": 0.044
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.279,
+              "move_minus": -0.114,
+              "other": 0.221
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.149,
+              "move_minus": -0.072,
+              "other": 0.204
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5185157472955485,
+              "move_plus": 0.136,
+              "move_minus": -0.06,
+              "other": 0.199
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.135,
+              "move_minus": -0.06,
+              "other": 0.196
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.11,
+              "move_minus": -0.05,
+              "other": 0.149
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.093,
+              "move_minus": -0.034,
+              "other": 0.111
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.05,
+              "move_minus": -0.016,
+              "other": 0.08
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.041,
+              "move_minus": -0.01,
+              "other": 0.038
+            }
+          ]
+        },
+        "tail": {
+          "kept": false,
+          "percentile": 0.577,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.018,
+              "move_minus": 0.083,
+              "other": 0.04
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.018,
+              "move_minus": -0.131,
+              "other": 0.035
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.6265664160401002,
+              "move_plus": 0.018,
+              "move_minus": -0.11,
+              "other": 0.033
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.016,
+              "move_minus": -0.087,
+              "other": 0.029
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.013,
+              "move_minus": -0.038,
+              "other": 0.024
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.01,
+              "move_minus": -0.02,
+              "other": 0.02
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.007,
+              "move_minus": -0.01,
+              "other": 0.015
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.005,
+              "move_minus": -0.006,
+              "other": 0.012
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.018,
+              "move_minus": 0.083,
+              "other": 0.012
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.018,
+              "move_minus": -0.131,
+              "other": 0.012
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.6265664160401002,
+              "move_plus": 0.018,
+              "move_minus": -0.11,
+              "other": 0.011
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.016,
+              "move_minus": -0.087,
+              "other": 0.01
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.013,
+              "move_minus": -0.038,
+              "other": 0.008
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.01,
+              "move_minus": -0.02,
+              "other": 0.006
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.007,
+              "move_minus": -0.01,
+              "other": 0.003
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.005,
+              "move_minus": -0.006,
+              "other": 0.002
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.018,
+              "move_minus": 0.083,
+              "other": 0.009
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.018,
+              "move_minus": -0.131,
+              "other": 0.007
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.6265664160401002,
+              "move_plus": 0.018,
+              "move_minus": -0.11,
+              "other": 0.006
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.016,
+              "move_minus": -0.087,
+              "other": 0.006
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.013,
+              "move_minus": -0.038,
+              "other": 0.003
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.01,
+              "move_minus": -0.02,
+              "other": 0.002
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.007,
+              "move_minus": -0.01,
+              "other": 0.001
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.005,
+              "move_minus": -0.006,
+              "other": 0.001
+            }
+          ]
+        },
+        "noisiness": {
+          "kept": true,
+          "percentile": 0.352,
+          "hold_others": 0.0,
+          "scale": 1.0,
+          "move_plus": 0.193,
+          "move_minus": -0.261,
+          "other": 0.206
+        },
+        "roughness": {
+          "kept": true,
+          "percentile": 0.182,
+          "hold_others": 0.0,
+          "scale": 0.15,
+          "move_plus": 0.043,
+          "move_minus": -0.075,
+          "other": 0.079
+        },
+        "motion": {
+          "kept": false,
+          "percentile": 0.074,
+          "reason": "rendered descriptor did not move the right way at +1 and -1",
+          "tried": [
+            {
+              "hold_others": 0.0,
+              "scale": 1.0,
+              "move_plus": 0.014,
+              "move_minus": -0.012,
+              "other": 0.304
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.7,
+              "move_plus": 0.014,
+              "move_minus": -0.017,
+              "other": 0.285
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.5,
+              "move_plus": 0.014,
+              "move_minus": -0.022,
+              "other": 0.26
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.35,
+              "move_plus": 0.014,
+              "move_minus": -0.026,
+              "other": 0.188
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.25,
+              "move_plus": 0.014,
+              "move_minus": -0.032,
+              "other": 0.188
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.15,
+              "move_plus": 0.014,
+              "move_minus": -0.037,
+              "other": 0.15
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.1,
+              "move_plus": 0.014,
+              "move_minus": -0.034,
+              "other": 0.12
+            },
+            {
+              "hold_others": 0.0,
+              "scale": 0.06356382978723403,
+              "move_plus": 0.014,
+              "move_minus": -0.029,
+              "other": 0.11
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 1.0,
+              "move_plus": 0.014,
+              "move_minus": -0.039,
+              "other": 0.323
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.7,
+              "move_plus": 0.014,
+              "move_minus": -0.041,
+              "other": 0.323
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.5,
+              "move_plus": 0.014,
+              "move_minus": -0.043,
+              "other": 0.254
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.35,
+              "move_plus": 0.014,
+              "move_minus": -0.043,
+              "other": 0.135
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.25,
+              "move_plus": 0.014,
+              "move_minus": -0.041,
+              "other": 0.097
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.15,
+              "move_plus": 0.014,
+              "move_minus": -0.034,
+              "other": 0.074
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.11430953986390079,
+              "move_plus": 0.014,
+              "move_minus": -0.029,
+              "other": 0.056
+            },
+            {
+              "hold_others": 1.0,
+              "scale": 0.1,
+              "move_plus": 0.014,
+              "move_minus": -0.027,
+              "other": 0.05
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 1.0,
+              "move_plus": 0.014,
+              "move_minus": -0.044,
+              "other": 0.323
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.7,
+              "move_plus": 0.014,
+              "move_minus": -0.043,
+              "other": 0.323
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.5,
+              "move_plus": 0.014,
+              "move_minus": -0.042,
+              "other": 0.268
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.35,
+              "move_plus": 0.014,
+              "move_minus": -0.039,
+              "other": 0.138
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.25,
+              "move_plus": 0.014,
+              "move_minus": -0.035,
+              "other": 0.104
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.16880036854172728,
+              "move_plus": 0.014,
+              "move_minus": -0.029,
+              "other": 0.072
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.15,
+              "move_plus": 0.014,
+              "move_minus": -0.027,
+              "other": 0.061
+            },
+            {
+              "hold_others": 10.0,
+              "scale": 0.1,
+              "move_plus": 0.016,
+              "move_minus": -0.02,
+              "other": 0.044
+            }
+          ]
+        },
+        "width": {
+          "kept": false,
+          "percentile": 0.285,
+          "reason": "not measurable on this sound or no parameter moves it",
+          "tried": []
+        }
+      }
+    }
+  ]
+}

@@ -199,7 +199,8 @@ user preference faders (`pref0`-`pref7`) are separate host ports. A compiler mod
 knobs through its `wave_feature` input width and the faders through `user_preference`. A program
 without a model that reads wave features may carry a linear fallback, `wave_features`:
 `{"schema": "amo.wave-features/1", "descriptors": [8 names], "matrix": parameter x 8}`, added into
-the parameter tensor after the X layers and before locks; it is ignored when a model reads the
+the parameter tensor after the X layers and before locks; a parameter it moves is clamped to its
+`parameter_metadata` `min`/`max` when present, so a knob saturates at an authored bound. It is ignored when a model reads the
 knobs, and its elements count toward `stored_tensor_elements`; all remaining coordinates and layers remain directly editable.
 A layer may also carry presentation-only fields that never reach the DSP: `labels`
 (one user name per control, at most 64 bytes, empty for the default `X[layer,index]`)
