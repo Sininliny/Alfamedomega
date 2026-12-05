@@ -182,6 +182,8 @@ def main(argv=None):
     parser.add_argument("inputs", nargs="+", type=Path, help="WAV files (one-shots work best)")
     parser.add_argument("--out", type=Path, default=None, help="preset folder (default: the plugin's library)")
     parser.add_argument("--note", default="auto", help="MIDI note of the samples, or auto")
+    parser.add_argument("--pitch-normalize", default="nearest",
+                        help="analyse at the nearest trained note and map back (default), fixed:N, or off")
     parser.add_argument("--voices", type=int, default=8)
     parser.add_argument("--preview", action="store_true", help="also write <name>.preview.wav next to each preset")
     parser.add_argument("--threads", type=int, default=2)
@@ -197,7 +199,8 @@ def main(argv=None):
             # The waveguide's fixed ring cannot hold low notes at 48 kHz or idle (0 Hz) voices.
             excluded = [prepare.NAMES.index("impulse_waveguide")]
             while True:  # a family that cannot play idle voices or low notes is skipped for the next best
-                guess = resynth_wav.guess_wav(encoder, path, args.note, exclude=excluded)
+                guess = resynth_wav.guess_wav(encoder, path, args.note, exclude=excluded,
+                                               normalize=args.pitch_normalize)
                 target = unique_path(out, path.stem)
                 preset = make_preset(guess["construction"], target.name[:-len(".amo.json")], args.voices,
                                      source=path.name,
