@@ -32,7 +32,7 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 |---|---|
 | Mix separation (stage 1 of Mix to Presets) | Separator run 4 on Kaggle. Best so far ties the one-stage mix model (resynth D 1.51). Decide after run 4: keep, or replace stage 1 with an off-the-shelf separator and transcriber. Part encoder (family accuracy 0.88) stays either way. |
 | Factory wave feature mappings | PR #63 (measured linear fallback per factory sound). |
-| Unified controls | Design next: X ports and wave knobs become one kind of control, a direction field u = u0 + f(c, note) with f(0, ·) = 0, including type-conditioned directions (focus 1). Findings from the per-sound runtime GRU work (branch `claude/project-thread-6hzt6h`, RUNTIME-DESIGN §9-§10) feed it. |
+| Unified controls | Step 1 done: `training/amo/controls.py` measures two banks per WAV to Preset export (Bank A "novel": ranked by how much an effects chain on the original cannot imitate; Bank B "controllable": measured wave knobs with pitch/loudness held). Writes `controls` (amo.controls/1, per-pitch-anchor directions over parameters, routing and modulation) and a `wave_features` fallback. The plugin plays only the fallback so far; Bank A lives mostly in routing/modulation weights (partial and mode ratios, FM depth), which needs a plugin reader for `controls`. Next: that reader or the affordance library (steps 2-4 of the design). |
 
 ## Frozen (kept, not developed)
 
