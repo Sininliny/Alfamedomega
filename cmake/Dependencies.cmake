@@ -1,10 +1,15 @@
 # Pinned third-party dependencies, fetched with CPM.
 # Set CPM_SOURCE_CACHE (env or cache var) to share downloads between build trees:
 #   export CPM_SOURCE_CACHE=$HOME/.cache/CPM
-# Component-specific dependencies (for example anira and ONNX Runtime) are added
-# by the owning component's CMakeLists.txt, also through CPM, and pinned there.
 
 include(CPM)
+
+# JSON for tensor programs, presets and the native C API.
+CPMAddPackage(
+    NAME nlohmann_json
+    GITHUB_REPOSITORY nlohmann/json
+    VERSION 3.11.3
+    SYSTEM TRUE)
 
 if(ALFA_BUILD_TESTS)
     CPMAddPackage(

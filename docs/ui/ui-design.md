@@ -124,12 +124,8 @@ The default view is about the sound, not the graph.
   knobs and says they do nothing; their values are still stored and automatable. Reset returns all
   eight to 0. Below 560 px of workspace height the direction words are dropped (the tooltips keep
   them).
-- **Preferences** (right of Shape): the eight preference faders, host parameters `pref0`-`pref7`,
-  are opt-in. The panel is closed by default and remembers being opened (`preferences_open` in the
-  UI settings). The faders are numbered, not named, because the preference axes are the user's own
-  learned space (no fabricated semantics). They are bipolar from 0 = the loaded sound. When the
-  sound's compiler model does not read `user_preference`, the panel says so. Opening the panel does
-  not turn on preference learning and the faders record nothing; learning stays opt-in and off by default.
+- **Preferences:** the eight preference faders (`pref0`-`pref7`) were removed on 2026-12-05
+  (Sinin: preference learning is frozen). The Shape row uses the full width.
 - **Controls** (bottom): the first page of the selected layer's knobs, with user names and the
   learned order. Under each knob, one small square per primitive group (up to 12) shows what a
   positive turn of that control alone does to the group's most affected parameter, amber up, blue

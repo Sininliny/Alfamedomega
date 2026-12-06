@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from .pipeline import train_manifest, infer_wav, import_wav, train_runtime_manifest
 from .session import TrainingSession, TrainingCancelled, atomic_json, inference_metadata
-from .workflow import train_local, preflight
+from .workflow import preflight
 
 
 def main():
@@ -26,11 +26,6 @@ def main():
     runtime.add_argument("manifest", type=Path)
     runtime.add_argument("model", type=Path)
     training_commands = [training, runtime]
-    for action in ("train-preference", "train-importance"):
-        local = commands.add_parser(action)
-        local.add_argument("manifest", type=Path)
-        local.add_argument("model", type=Path)
-        training_commands.append(local)
     for command in training_commands:
         command.add_argument("--checkpoint", type=Path)
         command.add_argument("--resume", action="store_true")
@@ -38,7 +33,7 @@ def main():
         command.add_argument("--cancel-file", type=Path)
     checking = commands.add_parser("preflight")
     checking.add_argument("manifest", type=Path)
-    checking.add_argument("--category", choices=("wav_preset_learning", "runtime", "user_preference", "context_importance"), required=True)
+    checking.add_argument("--category", choices=("wav_preset_learning", "runtime"), required=True)
     producing = commands.add_parser("build-dataset")
     producing.add_argument("plan", type=Path)
     producing.add_argument("output", type=Path)
@@ -63,12 +58,6 @@ def main():
     importing.add_argument("--sample-rate", type=float, required=True)
     importing.add_argument("--head", choices=("primary_canonical", "secondary_rendered_instance"), required=True)
     importing.add_argument("--dll", type=Path)
-    ranking = commands.add_parser("rank-controls")
-    ranking.add_argument("sound", type=Path)
-    ranking.add_argument("model", type=Path)
-    ranking.add_argument("features", type=Path)
-    ranking.add_argument("output", type=Path)
-    ranking.add_argument("--layer", type=int, required=True)
     args = parser.parse_args()
     if args.command in ("infer", "import-wav", "evaluate-wav"):
         sources = [getattr(args, key) for key in ("model", "wav", "manifest", "template", "bounds") if getattr(args, key, None)]
@@ -89,19 +78,11 @@ def main():
             progress=lambda step, total, metrics: print(f"progress {step}/{total} " + json.dumps(metrics), file=sys.stderr, flush=True))
         if args.command == "train":
             report = train_manifest(args.manifest, args.model, session=session)
-        elif args.command == "train-runtime":
-            report = train_runtime_manifest(args.manifest, args.model, session=session)
         else:
-            report = train_local(args.manifest, args.model,
-                "user_preference" if args.command == "train-preference" else "context_importance", session=session)
+            report = train_runtime_manifest(args.manifest, args.model, session=session)
         print("saved " + str(args.model.resolve()), file=sys.stderr, flush=True)
         print(json.dumps({"model": str(args.model), "initial": report["losses"][0], "final": report["losses"][-1],
                           "dataset": inference_metadata(report)["dataset"], "quality_gates_passed": report["quality_gates_passed"]}, allow_nan=False))
-    elif args.command == "rank-controls":
-        from .ranking import rank_controls
-        result = rank_controls(args.sound, args.model, args.features, args.output, layer=args.layer)
-        print("saved " + str(args.output.resolve()), file=sys.stderr)
-        print(json.dumps(result, allow_nan=False))
     elif args.command == "preflight":
         print(json.dumps(preflight(args.manifest, args.category), allow_nan=False))
     elif args.command == "build-dataset":

@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-09-29
 - **Scope:** `apps/control-center/` (the standalone control center). The plugin stack is
-  [ADR 0001](../decisions/0001-plugin-and-inference-stack.md) and is not affected.
+  [ADR 0001](../archive/decisions/0001-plugin-and-inference-stack.md) and is not affected.
 
 ## Context
 
@@ -70,7 +70,7 @@ generated notebook, which matches how training is already run.
   training thread already maintains. Run from source, the app finds its own checkout and
   needs no setting.
 - The control center and the plugin share data, not code. The contract between them is
-  the `Models/manifest.json` schema (`docs/control-center/model-store.md`) and, later, the
+  the `Models/manifest.json` schema (`docs/archive/control-center/model-store.md`, removed 2026-12-05) and, later, the
   preference event log. Both need to stay in step with the inference host.
 - Nothing in the control center makes a network call. Libraries, indexes and preference
   profiles stay on the user's machine, as the preference spec requires.

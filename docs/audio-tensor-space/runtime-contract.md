@@ -238,7 +238,7 @@ and host automation contracts differ.
 
 Numerical execution uses one scalar type per tier, including assets, learned
 compiler weights and recurrent state. Lite/Standard use float32; Pro/Studio use
-float64. See [the measured precision policy](../tiers/runtime-precision.md) for
+float64. See [the measured precision policy](../runtime/precision.md) for
 storage, accuracy evidence and explicit native host conversion boundaries.
 
 The primary editor shows the current configuration and inspection without a loading selector.

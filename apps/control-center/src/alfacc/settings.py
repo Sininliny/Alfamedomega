@@ -1,6 +1,5 @@
 """Where things live, and the user's settings.
 
-Default locations follow docs/packaging/packaging-plan.md section 3 for the shared Models folder.
 Every path can be overridden in settings.json or with an environment variable, which the tests
 and CI use to stay out of the real system folders.
 """
@@ -16,17 +15,6 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 APP_DIR_NAME = "Alfamedomega"
-
-
-def default_models_dir() -> Path:
-    if env := os.environ.get("ALFA_MODELS_DIR"):
-        return Path(env)
-    if sys.platform == "darwin":
-        return Path("/Library/Application Support") / APP_DIR_NAME / "Models"
-    if sys.platform == "win32":
-        return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / APP_DIR_NAME / "Models"
-    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / APP_DIR_NAME / "Models"
 
 
 def default_home() -> Path:
@@ -88,13 +76,11 @@ def _venv_python(repo: str) -> str:
 
 @dataclass
 class Settings:
-    models_dir: str = ""
     # The Alfamedomega source checkout. Training and preference learning run from it, so a
     # packaged control center needs this set once (docs/control-center/0001-app-stack.md).
     repo_dir: str = ""
-    # Python interpreter that has PyTorch and ONNX Runtime installed, used to run training.
+    # Python interpreter that has PyTorch installed, used to run AMO training and tools.
     training_python: str = ""
-    training_script: str = ""
     runs_dir: str = ""
     # Command that runs the preference learner; see docs/control-center/preference-batch.md.
     preference_learner: str = ""
@@ -103,9 +89,6 @@ class Settings:
     render_host: str = ""
     plugin_folders: str = ""
     extra: dict = field(default_factory=dict)
-
-    def resolved_models_dir(self) -> Path:
-        return Path(self.models_dir) if self.models_dir else default_models_dir()
 
     def resolved_training_python(self) -> str:
         """The setting, else a venv in the checkout, else this Python (from source) or the
@@ -117,10 +100,6 @@ class Settings:
         if not is_frozen():
             return sys.executable
         return shutil.which("python3") or shutil.which("python") or shutil.which("py") or "python3"
-
-    def resolved_training_script(self) -> str:
-        return self.training_script or find_in_checkout("training", "alfamedomega_train.py",
-                                                        repo=self.repo_dir)
 
     def resolved_preference_learner(self) -> str:
         """The setting, else preference/learner.py from the checkout, run with the training Python."""

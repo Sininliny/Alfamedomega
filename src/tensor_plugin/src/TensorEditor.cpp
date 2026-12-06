@@ -129,11 +129,6 @@ Editor::Editor(Processor& p)
         addAndMakeVisible(c);
     version_.setVisible(false);
     addChildComponent(shape_);
-    shape_.onLayoutChange = [this]
-    {
-        resized();
-        repaint();
-    };
     status_.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11.5f));
     // Buttons inside a recessed group the editor draws read as segments; tabs as underlined text.
     for (auto* c : std::initializer_list<juce::Button*>{&previousSound_, &nextSound_, &library_, &a_, &b_})

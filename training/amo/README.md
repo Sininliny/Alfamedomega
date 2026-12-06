@@ -1,8 +1,7 @@
 # AMO tensor learning and execution
 
 This independent package supplies validated training data, executable reference
-learners, model export and native DSP rendering. The legacy trainer remains
-available. The reference models are small controlled experiments, not models
+learners, model export and native DSP rendering. The reference models are small controlled experiments, not models
 pretrained on the history of digital audio.
 
 `WavExample` contains two separate supervision targets:
@@ -70,10 +69,9 @@ state, and no inference rate is assumed. Value targets are normalised per coordi
 during training, like the WAV learner's, and the statistics are folded into the values
 head afterwards, so the model and its export predict raw tensor units. `export_runtime_model` writes exact
 PyTorch GRU weights, explicit inference clock and golden differential vectors for
-C++ execution. `local_learning.py` supplies a separate local pairwise preference
-model and context-dependent measured-importance model. Both have independent
-CPU working-memory allowances; preferences and dimension importance are learned
-from local labels rather than assumed rankings.
+C++ execution. The local preference and context-importance models
+(`local_learning.py`, `ranking.py`) were removed on 2026-12-05; preference learning is
+frozen in `preference/alfapref`.
 
 `wave_features.py` defines the eight wave feature knobs (`amo.wave-features/1`): the
 descriptor measurements, percentile calibration, the main-direction teacher in the
@@ -121,9 +119,7 @@ alfa-cc amo --repository C:/source/code/Alfamedomega train-runtime EVENTS_MANIFE
 alfa-cc amo --repository C:/source/code/Alfamedomega import-wav MODEL WAV TEMPLATE BOUNDS OUTPUT --head primary_canonical --mask-threshold 0.5 --sample-rate 48000
 ```
 
-Those paths are explicit command arguments. AMO commands do not initialize the
-legacy model store. Existing top-level `train` and `export` retain their legacy
-workflow and compatibility and are labeled accordingly in command help.
+Those paths are explicit command arguments.
 
 Fixture dimensions, weights and capacities are test choices, not product tiers.
 The smoke output includes learned compiler JSON, DSP-rendered WAV, model package

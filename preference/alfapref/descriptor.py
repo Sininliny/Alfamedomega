@@ -1,6 +1,6 @@
 """Timbre descriptor (design.md s2): log-mel statistics, independent of the model and the tier.
 
-The log-mel front end matches `logmel()` in training/alfamedomega_train.py (48 kHz, n_fft 2048,
+The log-mel front end matches `logmel()` of the removed pre-tensor trainer (training/alfamedomega_train.py, in git history) (48 kHz, n_fft 2048,
 hop 512, 64 mel bands from 20 Hz to 16 kHz, centred frames with reflect padding).
 """
 import math

@@ -1,6 +1,6 @@
 """Patch prior and preference-guided generation (design.md s6).
 
-The prior mirrors training/alfamedomega_train.py: knobs uniform in [0, 1], method drawn with
+The prior mirrors the removed pre-tensor trainer (training/alfamedomega_train.py, in git history): knobs uniform in [0, 1], method drawn with
 `method_probs("pretrain")` (capacity share ** 0.5, hybrid 5% of the rest), hybrid pairs drawn
 from HYBRID_PARTS except additive with physical. If METHOD.md changes the prior, change it here too.
 """
