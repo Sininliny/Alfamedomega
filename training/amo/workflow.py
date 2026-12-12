@@ -137,80 +137,6 @@ def train_runtime(path, destination, *, session=None):
     return report
 
 
-def prepare_local(path, category):
-    from .hardware import detect
-    manifest = read_manifest(path, category)
-    validate_settings(manifest)
-    widths, hidden = manifest["feature_widths"], manifest["hidden_width"]
-    output = 1 if category == "user_preference" else manifest["dimension_count"]
-    if not widths or any(type(v) is not int or v < 0 for v in widths.values()) or not sum(widths.values()):
-        raise ValueError("Explicit feature widths required")
-    if type(hidden) is not int or hidden <= 0 or type(output) is not int or output <= 0:
-        raise ValueError("Positive local model dimensions required")
-    if category == "context_importance" and not {"state", "preference", "context", "relationship"} <= set(widths):
-        raise ValueError("Importance features require state, preference, context and relationship")
-    groups, train, held = {}, [], []
-    def features(row):
-        if set(row) != set(widths) or any(len(row[k]) != widths[k] or any(not math.isfinite(v) for v in row[k]) for k in widths):
-            raise ValueError("Local observation features differ from schema")
-        return row
-    for row in manifest["observations"]:
-        group, split = row["group_id"], row.get("split", "train")
-        if not isinstance(group, str) or not group or split not in ("train", "validation"):
-            raise ValueError("Local feedback requires a group identity and valid split")
-        if group in groups and groups[group] != split:
-            raise ValueError("Local observation group leaks between training and validation")
-        groups[group] = split
-        if category == "user_preference":
-            if type(row["preferred_first"]) is not bool:
-                raise ValueError("Local pair preference must be an explicit boolean")
-            value = (features(row["first"]), features(row["second"]), row["preferred_first"])
-        else:
-            impacts = row["impacts"]
-            if len(impacts) != output or any(not math.isfinite(v) or v < 0 for v in impacts):
-                raise ValueError("Importance targets must be measured nonnegative impacts matching dimensions")
-            value = (features(row["features"]), impacts)
-        (train if split == "train" else held).append(value)
-    if not train or ((manifest.get("require_validation") or manifest.get("acceptance")) and not held):
-        raise ValueError("Local training and declared validation groups required")
-    acceptance(manifest, {"validation_total": 0.0})
-    count = (sum(widths.values()) + 1) * hidden + (hidden + 1) * output
-    estimate = 1024 * manifest["steps"] + 16 * count + (len(train) + len(held)) * (2 if category == "user_preference" else 1) * (64 * (sum(widths.values()) + output) + 4 * (sum(widths.values()) + output + 8 * hidden))
-    allowance = min(manifest["available_ram_bytes"], detect(gpu_device=None).available_ram_bytes)
-    ModelBudget(estimate, allowance, 0, 0)
-    from .session import device_for_training
-    device_for_training(manifest.get("device", "cpu"), estimate, allowance, manifest.get("available_vram_bytes", 0))
-    audit = {"category": category, "training_observations": len(train), "validation_observations": len(held),
-             "has_validation": bool(held), "estimated_peak_training_bytes": estimate}
-    return manifest, train, held, audit, allowance
-
-
-def train_local(path, destination, category, *, session=None):
-    import torch
-    from .local_learning import LocalPreferenceModel, ContextImportanceModel, save_local_model
-    manifest, data, held, audit, allowance = prepare_local(path, category)
-    from .session import protect_outputs
-    protect_outputs(destination, [path], session)
-    session = bind_provenance(session, category, manifest)
-    torch.manual_seed(manifest["seed"])
-    if category == "user_preference":
-        model = LocalPreferenceModel(manifest["feature_widths"], manifest["hidden_width"])
-        fit = model.fit_pairs
-    else:
-        model = ContextImportanceModel(manifest["feature_widths"], manifest["hidden_width"], manifest["dimension_count"])
-        fit = model.fit
-    report = fit(data, steps=manifest["steps"], learning_rate=manifest["learning_rate"],
-                 available_ram_bytes=allowance, session=session, validation=held,
-                 device=manifest.get("device", "cpu"), available_vram_bytes=manifest.get("available_vram_bytes", 0),
-                 gradient_clip=manifest.get("gradient_clip", 1.0))
-    report.update(acceptance(manifest, report["metrics"][-1]), dataset=audit)
-    if session.cancelled():
-        from .session import TrainingCancelled
-        raise TrainingCancelled("Cancelled before local model publication; checkpoint retained")
-    save_local_model(destination, model, training_metadata=report, available_ram_bytes=allowance)
-    return report
-
-
 def preflight(path, category):
     if category == "wav_preset_learning":
         from .dataset import prepare_wav
@@ -223,8 +149,6 @@ def preflight(path, category):
             ModelBudget(audit["estimated_peak_training_bytes"], allowance + audit["resident_dataset_estimate_bytes"], 0, 0)
     elif category == "runtime":
         manifest, _, _, _, audit, _ = prepare_runtime(path)
-    elif category in ("user_preference", "context_importance"):
-        manifest, _, _, audit, _ = prepare_local(path, category)
     else:
         raise ValueError("Unsupported model category")
     return audit

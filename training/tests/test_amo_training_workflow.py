@@ -7,7 +7,7 @@ import torch
 
 from training.amo.learner import train, LearnSpec
 from training.amo.session import TrainingSession, TrainingCancelled, atomic_write, atomic_json
-from training.amo.workflow import preflight, train_local, acceptance
+from training.amo.workflow import preflight, acceptance
 from training.tests import test_amo_contracts
 
 
@@ -90,42 +90,6 @@ def test_atomic_write_preserves_published_artifact_on_failure(tmp_path):
         atomic_write(model, failing)
     assert model.read_bytes() == b"published model"
     assert list(tmp_path.iterdir()) == [model]
-
-
-def preference_manifest():
-    return {"schema": "amo.training-manifest/1", "category": "user_preference",
-            "feature_widths": {"state": 1}, "hidden_width": 4, "steps": 6,
-            "learning_rate": .02, "available_ram_bytes": 10_000_000, "seed": 2,
-            "require_validation": True,
-            "observations": [{"group_id": "train", "first": {"state": [.8]}, "second": {"state": [.2]}, "preferred_first": True},
-                             {"group_id": "held", "split": "validation", "first": {"state": [.7]}, "second": {"state": [.3]}, "preferred_first": True}]}
-
-
-def test_local_training_has_separate_package_validation_and_quality_gate(tmp_path):
-    path, output, checkpoint = tmp_path / "manifest.json", tmp_path / "model.json", tmp_path / "checkpoint.pt"
-    manifest = preference_manifest()
-    atomic_json(path, manifest)
-    assert preflight(path, "user_preference")["validation_observations"] == 1
-    with pytest.raises(ValueError, match="overwrite a training source"):
-        train_local(path, path, "user_preference")
-    report = train_local(path, output, "user_preference", session=TrainingSession("local", checkpoint=checkpoint))
-    assert "validation_total" in report["metrics"][-1]
-    assert json.loads(output.read_text())["category"] == "user_preference"
-    published = json.loads(output.read_text())["training"]
-    assert "losses" not in published and "metrics" not in published
-    assert published["training_summary"]["completed_steps"] == 6
-    original = output.read_bytes()
-    manifest["steps"] = 9
-    manifest["acceptance"] = {"validation_total_max": 0.0}
-    atomic_json(path, manifest)
-    with pytest.raises(ValueError, match="Publication refused"):
-        train_local(path, output, "user_preference", session=TrainingSession("local", checkpoint=checkpoint, resume=True))
-    assert output.read_bytes() == original
-    assert torch.load(checkpoint, weights_only=True)["step"] == 9
-    manifest["observations"][1]["group_id"] = "train"
-    atomic_json(path, manifest)
-    with pytest.raises(ValueError, match="leaks"):
-        preflight(path, "user_preference")
 
 
 def test_quality_claim_requires_held_out_metrics():

@@ -1,12 +1,8 @@
 # AMO tensor training requirements
 
-This is the new training specification supplied by Sinin on 2026-09-30. It is not a claim that
-`alfamedomega_train.py` implements it. That script remains the legacy method-based trainer,
-using 32-knob inputs, fixed VoiceFrame layouts and 250 Hz control frames; its exports target
-`src/inference/MODEL_CONTRACT.md`, not the new recurrent tensor contract.
-
-The retained [legacy method reference](LEGACY_METHOD.md) documents the existing trainer and its
-historical export contract.
+This is the training specification supplied by Sinin on 2026-09-30. `training/amo` implements
+it. The pre-tensor method trainer (`alfamedomega_train.py`, ONNX export) was removed on
+2026-12-05; it is in git history before that date.
 
 ## Computational construction supervision
 

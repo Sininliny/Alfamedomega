@@ -64,8 +64,8 @@ public:
     std::array<std::atomic<float>, 2> inputPeak{}, outputPeak{};
     std::atomic<int> activeNotes{0};
     std::atomic<uint64_t> programRevision{0};
-    // Whether the latest loaded sound responds to the wave feature knobs and to the preference faders.
-    std::atomic<bool> wavesReach{false}, preferencesReach{false};
+    // Whether the latest loaded sound responds to the wave feature knobs.
+    std::atomic<bool> wavesReach{false};
     static juce::String referenceDocument(int index);
     juce::String document() const;
     juce::String inspection() const
@@ -139,7 +139,7 @@ private:
     std::atomic<float>* outputGain_ = nullptr;
     std::atomic<float>* mix_ = nullptr;
     std::atomic<float>* bypass_ = nullptr;
-    std::array<std::atomic<float>*, 8> waveFeatureParameters_{}, preferenceParameters_{};
+    std::array<std::atomic<float>*, 8> waveFeatureParameters_{};
     size_t waveformWrite_ = 0;
     class ConfigurationEdit;
     bool loadJSONImpl(const juce::String&, juce::String& error, bool preserveState);
@@ -176,6 +176,8 @@ private:
     std::atomic<size_t> retireRead_{0}, retireWrite_{0};
     std::array<float, 16 * 3> gestures_{};
     std::array<float, 8> context_{};
+    // The user preference input stays zero: preference faders were removed (2026-12-05), and a model
+    // that reads user_preference sees its neutral point.
     std::array<float, 8> preferences_{}, waveFeatures_{};
     std::array<std::string, 2> midiAxes_{"note", "feature"};
     std::array<size_t, 2> midiShape_{0, 10};

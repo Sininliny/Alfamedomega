@@ -23,7 +23,7 @@ Training, the preference learner and a `.venv` with PyTorch inside it are found 
 Development without touching system folders:
 
 ```bash
-export ALFA_MODELS_DIR=/tmp/alfa/Models ALFA_CC_HOME=/tmp/alfa/home
+export ALFA_CC_HOME=/tmp/alfa/home
 ```
 
 ## What it does
@@ -31,10 +31,8 @@ export ALFA_MODELS_DIR=/tmp/alfa/Models ALFA_CC_HOME=/tmp/alfa/home
 | Area | Actions |
 |---|---|
 | **Audio Tensor Space** | Build controlled native datasets; preflight manifests; train separate WAV/runtime/preference/importance models; cancel/resume; measure native reconstruction; import editable tensor presets. [Training system guide](../../docs/control-center/amo-training-system.md). |
-| **Legacy models** | See which sizes are installed; import a `.alfamodel` bundle, a training export folder or a zipped export from Colab; export a bundle; verify SHA-256; remove; set the default size. Folder layout and manifest: [model-store.md](../../docs/control-center/model-store.md). |
-| **Legacy training** | Run `training/alfamedomega_train.py` with a Python that has PyTorch, for any tier and stage (pretrain, polish, fine-tune, distil), then export and install the result in the same job. Or write a self-contained Colab notebook, and import the export zip when it is done. |
-| **Legacy preference learning** | Choose sample and preset folders, index them into weak text labels from file and folder names, and run the preference learner over them. Forget everything with one button. [preference-batch.md](../../docs/control-center/preference-batch.md). |
-| **Legacy plugin assimilation** | Find installed VST3 (and AU on macOS) instruments, open the ones you pick in a separate render host, find each preset's playable range, render it at Fast, Normal, Detailed or Unreasonable density and analyse the notes into a local timbre knowledge base. AAX can't be loaded outside Pro Tools; the page points to the VST3 or AU twin. [plugin-assimilation.md](../../docs/control-center/plugin-assimilation.md). |
+| **Preference learning** (Library; frozen) | Choose sample and preset folders, index them into weak text labels from file and folder names, and run the preference learner over them. Forget everything with one button. [preference-batch.md](../../docs/control-center/preference-batch.md). |
+| **Plugin assimilation** (Library) | Find installed VST3 (and AU on macOS) instruments, open the ones you pick in a separate render host, find each preset's playable range, render it at Fast, Normal, Detailed or Unreasonable density and analyse the notes into a local timbre knowledge base. AAX can't be loaded outside Pro Tools; the page points to the VST3 or AU twin. [plugin-assimilation.md](../../docs/control-center/plugin-assimilation.md). |
 | **Jobs** | One queue for all of the above, with progress, a live log and cancel. History survives restarts. |
 
 ## CLI examples
@@ -42,12 +40,7 @@ export ALFA_MODELS_DIR=/tmp/alfa/Models ALFA_CC_HOME=/tmp/alfa/home
 ```bash
 alfa-cc info                                          # paths, and whether training can run here
 alfa-cc settings --set training_python=~/venvs/torch/bin/python
-alfa-cc train --tier lite --smoke                     # tiny CPU run: train, export, install
-alfa-cc train --tier studio --steps 200000 --colab .  # write a Colab notebook instead
-alfa-cc export --tier pro --ckpt pro_distill.pt       # export and install a checkpoint
-alfa-cc models import ~/Downloads/export.zip --version 1.0.0
-alfa-cc models export standard-1.0.0 ~/Desktop
-alfa-cc models verify
+alfa-cc amo --repository . train-runtime events.json runtime.json
 alfa-cc pref add ~/Samples && alfa-cc pref batch
 alfa-cc plugins discover && alfa-cc plugins scan       # find and open installed instruments
 alfa-cc plugins assimilate "Pigments" --density normal
@@ -69,17 +62,15 @@ python -m pytest tests/test_assimilate.py    # the real-host test runs when both
 ```
 src/alfacc/
   settings.py    paths and settings.json
-  models.py      the Models folder: manifest, import, bundles, verify
   jobs.py        background job queue with logs and progress
   amo.py         independent tensor training/data/evaluation jobs
-  training.py    legacy training/export jobs and Colab notebooks
   preference.py  libraries, index, labels, learner batches
   assimilate/    plugin discovery, range finding, densities, harvest jobs, analysis worker
   cli.py         alfa-cc
   gui/           alfa-cc-gui (PySide6): tensor_page.py holds the Audio Tensor Space task pages,
-                 app.py the window, Jobs, Settings and the Legacy pages, widgets.py shared widgets
+                 app.py the window, Jobs, Settings and the Library pages, widgets.py shared widgets
 render-host/     alfa-render-host (JUCE console app) and AlfaTestSynth, a VST3 used in tests
-tests/           pytest; fake_train.py and fake_render_host.py stand in for the real programs
+tests/           pytest; fake_render_host.py stands in for the real render host
 ```
 
 The core uses only the standard library. PySide6 is needed for the window only. The analysis

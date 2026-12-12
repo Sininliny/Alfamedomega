@@ -164,6 +164,17 @@ def check_voice(mono, poly, sr=24000, seconds=1.0):
     return float(np.max(np.abs(a * gain - b)))
 
 
+def add_controls(preset, mono, family, workers=4):
+    """Measure Bank A (novel) and Bank B (controllable) knobs and write them into ``preset``."""
+    from training.amo import controls
+    block, matrix, report = controls.measure_controls(mono, family, workers)
+    controls.attach(preset, mono, block, matrix, preset["performance"]["voice_capacity"],
+                    len(mono["tensors"]["parameters"]["values"]))
+    with NativeRuntime(preset, 48000.0, prepare.LIB):
+        pass  # still a valid program with the added blocks
+    return report
+
+
 def unique_path(folder, stem):
     path = folder / f"{stem}.amo.json"
     n = 2
@@ -187,6 +198,9 @@ def main(argv=None):
     parser.add_argument("--voices", type=int, default=8)
     parser.add_argument("--preview", action="store_true", help="also write <name>.preview.wav next to each preset")
     parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--no-controls", action="store_true",
+                        help="skip measuring the Bank A/B controls (amo.controls/1, about 1-5 min per preset)")
+    parser.add_argument("--control-workers", type=int, default=4)
     args = parser.parse_args(argv)
     import torch
     torch.set_num_threads(max(1, args.threads))
@@ -212,6 +226,11 @@ def main(argv=None):
                     f"{guess['info']['guessed_family']} cannot play every note in the plugin; used the next best family")
                 if len(excluded) >= 5:
                     raise ValueError("no playable construction among the best guesses")
+            if not args.no_controls:
+                try:
+                    add_controls(preset, guess["construction"], guess["info"]["guessed_family"], args.control_workers)
+                except ValueError as error:  # a preset without controls is still a preset
+                    guess["info"]["warnings"].append(f"controls not measured: {error}")
             target.write_text(json.dumps(preset, indent=1), encoding="utf-8")
             if args.preview and guess["resynth"] is not None:
                 peak = float(np.abs(guess["resynth"]).max())

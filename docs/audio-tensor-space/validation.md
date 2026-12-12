@@ -141,7 +141,7 @@ Native C interface checks rendered finite nonzero float32 and float64 audio,
 verified bitwise reset replay, refused over-capacity inputs and refused inadequate
 conversion-memory allocation. No neural training was run during this product pass.
 Precision/resource measurements and their scope are in
-[runtime precision](../tiers/runtime-precision.md).
+[runtime precision](../runtime/precision.md).
 
 These checks establish local Windows operation, not validation in every DAW or
 on every platform. Authored factory configurations contain no trained model.
@@ -238,7 +238,7 @@ audio, indexed X controls, Panic and Pro tier selection.
 The [completion contracts](product-completion.md) supersede the prior outstanding statements
 about uniform partitioned convolution, ratio-aware playback, mixed host alignment, numeric
 composition reconciliation, scoped compilers, compatible state publication and native tier
-capacity conversion. The original [design audit](design-compliance-audit-2026-10-01.md) is
+capacity conversion. The original [design audit](../archive/audio-tensor-space/design-compliance-audit-2026-10-01.md) is
 retained as a before-change record.
 
 Local Windows Release, warnings-as-errors:

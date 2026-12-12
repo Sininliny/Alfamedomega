@@ -194,9 +194,9 @@ Matrix multiplication adds into the next layer's declared base values; the last
 layer adds into the parameter tensor. Parameter locks restore the locked base value
 after these transformations. Current matrices are authored defaults, not trained
 semantic mappings. Eight stable host automation ports address the first eight
-highest coordinates (`x0`-`x7`); eight wave feature knobs (`wf0`-`wf7`, in [-1, 1]) and eight
-user preference faders (`pref0`-`pref7`) are separate host ports. A compiler model reads the
-knobs through its `wave_feature` input width and the faders through `user_preference`. A program
+highest coordinates (`x0`-`x7`); eight wave feature knobs (`wf0`-`wf7`, in [-1, 1]) are separate
+host ports. A compiler model reads the knobs through its `wave_feature` input width (the
+`user_preference` input stays in the contract and receives zeros since 2026-12-05). A program
 without a model that reads wave features may carry a linear fallback, `wave_features`:
 `{"schema": "amo.wave-features/1", "descriptors": [8 names], "matrix": parameter x 8}`, added into
 the parameter tensor after the X layers and before locks; a parameter it moves is clamped to its
@@ -232,14 +232,12 @@ candidate under its capacity, preserves locks and measures changed candidates ag
 sound/pitch/timing cases. See [completion contracts](product-completion.md).
 
 The canonical product target is `Alfamedomega` in `src/plugin`. It assembles the
-tensor host and shared legacy DSP/UI components. `ALFA_BUILD_LEGACY_PLUGIN=ON`
-retains the original Afmo compatibility entry; the product retains the tensor
-entry's Aftn identity. These identities are distinct because their state formats
-and host automation contracts differ.
+tensor host (`Alfa::tensorHost`) and keeps the tensor entry's Aftn identity. The
+pre-tensor Afmo plugin was removed on 2026-12-05 (see git history before that date).
 
 Numerical execution uses one scalar type per tier, including assets, learned
 compiler weights and recurrent state. Lite/Standard use float32; Pro/Studio use
-float64. See [the measured precision policy](../tiers/runtime-precision.md) for
+float64. See [the measured precision policy](../runtime/precision.md) for
 storage, accuracy evidence and explicit native host conversion boundaries.
 
 The primary editor shows the current configuration and inspection without a loading selector.

@@ -1,7 +1,7 @@
 """Control Center services for the independent tensor compiler learner/runtime.
 
-The caller explicitly supplies repository and model paths. These services never
-silently route AMO operations to the legacy method-vector trainer.
+The caller explicitly supplies repository and model paths. These services run
+`python -m training.amo` in the chosen interpreter.
 """
 import json
 import os
@@ -11,8 +11,7 @@ from pathlib import Path
 import uuid
 
 
-TRAINING_CATEGORIES = {"train": "wav_preset_learning", "train-runtime": "runtime",
-                       "train-preference": "user_preference", "train-importance": "context_importance"}
+TRAINING_CATEGORIES = {"train": "wav_preset_learning", "train-runtime": "runtime"}
 
 
 def create_tensor_job(manager, repository, action, arguments, *, python=None,
@@ -20,7 +19,7 @@ def create_tensor_job(manager, repository, action, arguments, *, python=None,
     """Queue independent AMO work with durable history and cooperative cancellation."""
     from .jobs import cmd_step, FINISHED
     if action not in (*TRAINING_CATEGORIES, "preflight", "infer", "import-wav", "build-dataset", "evaluate-wav",
-                      "rank-controls", "wav-to-preset"):
+                      "wav-to-preset"):
         raise ValueError("Unsupported AMO task")
     repository = Path(repository).resolve()
     if not (repository / "training/amo/__main__.py").is_file():
@@ -32,10 +31,9 @@ def create_tensor_job(manager, repository, action, arguments, *, python=None,
     argv = [python or sys.executable, "-u", "-m", "training.amo", action, *map(str, arguments)]
     params = {"repository": str(repository), "category": TRAINING_CATEGORIES.get(action), "resume": resume}
     title = {"train": "Train WAV model", "train-runtime": "Train runtime compiler",
-             "train-preference": "Train user preference", "train-importance": "Train context importance",
              "preflight": "Check training manifest", "build-dataset": "Build labelled dataset",
              "evaluate-wav": "Evaluate native reconstruction", "infer": "Inspect WAV prediction",
-             "import-wav": "Import editable WAV preset", "rank-controls": "Rank sound controls",
+             "import-wav": "Import editable WAV preset",
              "wav-to-preset": "WAV to Preset"}[action]
     env = {"PYTHONUTF8": "1"}
     if action == "wav-to-preset" and (library := bundled_tensor_library(repository)):

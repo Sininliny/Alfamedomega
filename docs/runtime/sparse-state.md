@@ -115,6 +115,6 @@ To reproduce without touching central build outputs, create `build/runtime-audit
 and use a Visual Studio x64 developer command prompt from the repository root:
 
 ```bat
-cl /nologo /std:c++20 /EHsc /MD /O2 /W4 /WX /I"src/tensor/include" /I"src/dsp/include" /Fobuild/runtime-audit/ /Febuild/runtime-audit/sparse-runtime-bench.exe src/tensor/src/Runtime.cpp src/tensor/src/Production.cpp src/tensor/bench/SparseRuntimeBench.cpp
+cl /nologo /std:c++20 /EHsc /MD /O2 /W4 /WX /I"src/tensor/include" /Fobuild/runtime-audit/ /Febuild/runtime-audit/sparse-runtime-bench.exe src/tensor/src/Runtime.cpp src/tensor/src/Production.cpp src/tensor/bench/SparseRuntimeBench.cpp
 build\runtime-audit\sparse-runtime-bench.exe
 ```

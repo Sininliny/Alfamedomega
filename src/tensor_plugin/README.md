@@ -2,14 +2,12 @@
 
 This directory supplies the tensor host and editor library used by the canonical
 `Alfamedomega` plugin in `src/plugin/CMakeLists.txt`. It does not build a second
-product. The original Afmo plugin is available with `ALFA_BUILD_LEGACY_PLUGIN=ON`
-for original projects. The current product keeps the tensor entry's Aftn identity.
+product. The pre-tensor Afmo plugin was removed on 2026-12-05 (git history has it);
+the product keeps the tensor entry's Aftn identity.
 
-The product combines recurrent tensor execution with shared legacy DSP and UI:
-TPT SVF transitions, RBJ filter designs, cubic/Kaiser interpolation, theme and
-look-and-feel, panel/knob gestures, waveform/spectrum/meter drawing and Hann FFT
-analysis. The three legacy reuse audit documents describe implemented reuse and
-remaining adaptations. Catalog coverage is not a claim of optimized legacy parity.
+DSP helpers carried over from the pre-tensor engine (TPT SVF, RBJ biquads, delay
+lines and interpolation, FDN, oversampling) live in `src/tensor/include/alfa/dsp/detail`.
+The theme, look-and-feel and visualisation helpers live in `include/alfa/ui` here.
 
 ## Indexed controls
 
@@ -21,14 +19,14 @@ Eight stable X automation ports address the first eight highest coordinates.
 Eight wave feature knobs (`wf0`-`wf7`: tilt, attack, sustain, tail, noisiness,
 roughness, motion, width) move the sound along measured descriptors through a
 compiler model's `wave_feature` input or the program's linear `wave_features`
-fallback; eight preference faders (`pref0`-`pref7`) feed the `user_preference`
-input. See `training/METHOD.md`, "Wave feature knobs".
+fallback. The `user_preference` input stays at zero (the preference faders were
+removed on 2026-12-05). See `training/METHOD.md`, "Wave feature knobs".
 Pagination and host port count do not limit internal tensor dimensions.
 
 Settings selects one uniform execution type: Lite/Standard float32, Pro/Studio
 float64. Raw parameter, matrix, asset and persistent state storage follow that
 type. Native audio and highest host automation retain explicit float32 boundaries.
-See `docs/tiers/runtime-precision.md` for measurements and allocation contracts.
+See `docs/runtime/precision.md` for measurements and allocation contracts.
 
 Perform provides indexed knobs, explicit XY axes, complete-sound A/B snapshots,
 waveform/spectrum, stereo meters and keyboard. Sound design exposes primitive

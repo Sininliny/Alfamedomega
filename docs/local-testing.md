@@ -1,6 +1,6 @@
 # Testing Alfamedomega locally
 
-These commands mirror the CI jobs in `.github/workflows/ci.yml`. The first configure downloads JUCE, Catch2 and ONNX Runtime, so it needs internet access and takes a few minutes. Later builds are incremental.
+These commands mirror the CI jobs in `.github/workflows/ci.yml`. The first configure downloads JUCE, Catch2 and nlohmann/json, so it needs internet access and takes a few minutes. Later builds are incremental.
 
 ## 1. Install the prerequisites (once)
 
@@ -11,12 +11,6 @@ These commands mirror the CI jobs in `.github/workflows/ci.yml`. The first confi
 | Ninja | Not needed | `brew install ninja` | `sudo apt install ninja-build` |
 | Python 3.11+ | python.org | `brew install python@3.12` | `sudo apt install python3 python3-venv` |
 | git | git-scm.com | Included with Xcode | `sudo apt install git` |
-
-The inference tests export small ONNX models, so install these Python packages too:
-
-```
-python -m pip install numpy onnx
-```
 
 On Linux, the plugin build also needs the JUCE libraries:
 
@@ -41,7 +35,7 @@ Then check out one of these:
 
 Use a new build folder, or delete `build`, whenever you switch branches.
 
-**Windows.** Open the "Developer PowerShell for VS 2022" from the Start menu. With Visual Studio 2026, use its Developer PowerShell and `-G "Visual Studio 18 2026"`. Keep `-DCMAKE_BUILD_TYPE=Release`: the ONNX Runtime dependency refuses to configure on Windows without it.
+**Windows.** Open the "Developer PowerShell for VS 2022" from the Start menu. With Visual Studio 2026, use its Developer PowerShell and `-G "Visual Studio 18 2026"`.
 
 ```
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DALFA_BUILD_PLUGIN=ON -DALFA_BUILD_TESTS=ON -DALFA_WARNINGS_AS_ERRORS=ON
@@ -72,12 +66,7 @@ A pass ends with `100% tests passed`. If a test fails, copy the failing test's o
 
 The plugin is written to `build/src/plugin/Alfamedomega_artefacts/Release/VST3/Alfamedomega.vst3`. On macOS there is also `.../AU`. Copy it into your plug-in folder to try it in a DAW.
 
-Without models installed, the plugin plays a simple stand-in synth. To hear the neural path, point it at the small test models that the build generates (this needs Python with numpy and onnx when you configure):
-
-- Windows: `set ALFA_MODELS_DIR=<build>\src\inference\tests\models` before starting the DAW, or copy the models to `%ProgramData%\Alfamedomega\Models`.
-- macOS and Linux: `export ALFA_MODELS_DIR=<build>/src/inference/tests/models`.
-
-`src/plugin/README.md` has the details.
+The plugin opens with the factory sounds in `programs/factory`. `src/tensor_plugin/README.md` has the details.
 
 **One folder with everything (Windows).** `scripts\build-release.ps1` builds Release from the current checkout and replaces the `release` folder at the repo root with the VST3, the standalone app and launchers for the AMO Centre. It needs the same prerequisites as above. Run it from the repo root:
 
@@ -117,4 +106,4 @@ bash scripts/format.sh --check
 
 ## What matters most
 
-While GitHub Actions is unavailable, the Windows and macOS builds and `ctest` (step 3) are the checks nobody else can run. Run pluginval (step 4) on any change to `src/plugin`.
+While GitHub Actions is unavailable, the Windows and macOS builds and `ctest` (step 3) are the checks nobody else can run. Run pluginval (step 4) on any change to `src/tensor_plugin` or `src/plugin`.

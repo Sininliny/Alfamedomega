@@ -58,16 +58,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout hostParameters()
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"mode", 1}, "Input mode", juce::StringArray{"Instrument", "FX", "Hybrid"}, 0));
     // Wave feature knobs: 0 is the loaded sound; each turns the sound along one measured descriptor
-    // (amo.wave-features/1). Preference faders move it through the user preference tensor space.
+    // (amo.wave-features/1).
     for (size_t i = 0; i < waveFeatureNames.size(); ++i)
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{"wf" + juce::String(static_cast<int>(i)), 1},
             juce::String("Wave ") + waveFeatureNames[i], juce::NormalisableRange<float>{-1.0f, 1.0f, 0.0f},
             0.0f));
-    for (int i = 0; i < 8; ++i)
-        layout.add(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{"pref" + juce::String(i), 1}, "Preference " + juce::String(i + 1),
-            juce::NormalisableRange<float>{-1.0f, 1.0f, 0.0f}, 0.0f));
     return layout;
 }
 } // namespace
@@ -83,12 +79,7 @@ Processor::Processor()
     mix_ = parameters_.getRawParameterValue("mix");
     bypass_ = parameters_.getRawParameterValue("bypass");
     for (int i = 0; i < 8; ++i)
-    {
-        waveFeatureParameters_[static_cast<size_t>(i)] =
-            parameters_.getRawParameterValue("wf" + juce::String(i));
-        preferenceParameters_[static_cast<size_t>(i)] =
-            parameters_.getRawParameterValue("pref" + juce::String(i));
-    }
+        waveFeatureParameters_[static_cast<size_t>(i)] = parameters_.getRawParameterValue("wf" + juce::String(i));
     for (const auto* id : {"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "mode"})
         parameters_.addParameterListener(id, this);
     uiSettings_.setProperty("theme", "Graphite", nullptr);
@@ -578,10 +569,7 @@ void Processor::processBlockImpl(juce::AudioBuffer<float>& buffer, juce::MidiBuf
     for (size_t i = 0; i < controls.size(); ++i)
         controls[i] = xControls[i].load();
     for (size_t i = 0; i < waveFeatures_.size(); ++i)
-    {
         waveFeatures_[i] = waveFeatureParameters_[i]->load();
-        preferences_[i] = preferenceParameters_[i]->load();
-    }
     if (active_ && (!active_->execution->updateWaveFeatures(waveFeatures_) ||
                     !active_->execution->updateControls(controls)))
         failures.fetch_add(1, std::memory_order_relaxed);
@@ -853,7 +841,6 @@ bool Processor::loadJSONImpl(const juce::String& text, juce::String& error, bool
         const auto defaults = proposed->execution->highestDefaults();
         const auto report = proposed->execution->inspection();
         const auto answersWaves = proposed->execution->readsWaveFeatures();
-        const auto answersPreferences = proposed->execution->readsPreferences();
         auto layout = proposed->execution->layout();
         auto* publication = proposed.get();
         owned_.push_back(std::move(proposed));
@@ -868,7 +855,6 @@ bool Processor::loadJSONImpl(const juce::String& text, juce::String& error, bool
                 setParameterValue("x" + juce::String(static_cast<int>(i)), defaults[i]);
         tailSeconds_.store(newTail);
         wavesReach.store(answersWaves);
-        preferencesReach.store(answersPreferences);
         setLatencySamples(latency);
         programRevision.fetch_add(1);
         error.clear();

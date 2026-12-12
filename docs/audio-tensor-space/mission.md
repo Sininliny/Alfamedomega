@@ -2,7 +2,7 @@
 
 Direction supplied by Sinin on 2026-09-30, including the recurrent runtime, tier specification
 and dual-supervision clarifications. These are requirements; implementation status is recorded
-in [runtime-contract.md](runtime-contract.md) and [migration.md](migration.md).
+in [runtime-contract.md](runtime-contract.md) and [STATUS.md](../../STATUS.md).
 
 ## Mission
 
@@ -89,6 +89,11 @@ Multiple primitives can contribute simultaneously. Activation weights need not f
 probability distribution. Sound identity need not belong to one synthesis method.
 
 ## Tiers and access
+
+> **Superseded in part.** Sinin decided on 2026-10-01 that there is no tier selector: capacity is
+> whatever the loaded sound carries (PR #37). The Python tier-conversion optimizer was removed on
+> 2026-12-05. What remains is capacity validation and the uniform precision policy in
+> [docs/runtime/precision.md](../runtime/precision.md). The text below is kept as the original direction.
 
 Lite, Standard, Pro and Studio share one tensor ontology. Each tier sets an executable
 complexity budget: tensor dimensionality/resolution, active primitive count, routing

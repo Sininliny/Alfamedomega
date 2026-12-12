@@ -36,7 +36,7 @@ import subprocess
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[4]
-BUNDLE = ["CMakeLists.txt", "CMakePresets.json", "cmake", "src/dsp", "src/inference",
+BUNDLE = ["CMakeLists.txt", "CMakePresets.json", "cmake",
           "src/tensor", "training/amo"]
 EXCLUDE = {"__pycache__", "reports"}
 GENERATE_SLUG = "amo-corpus-generate"

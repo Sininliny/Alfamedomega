@@ -1,8 +1,8 @@
-"""Long-running jobs (training, export, preference batches) with logs, progress and a queue.
+"""Long-running jobs (AMO training, preference batches, plugin assimilation) with logs, progress and a queue.
 
 A job is a list of steps. A step is either an external command (a training run in the user's
-PyTorch interpreter) or a named action in this process (install an export into the Models
-folder). Each job keeps its state in <home>/jobs/<id>/job.json and its output in log.txt, so the
+PyTorch interpreter) or a named action in this process (for example a preference library
+scan). Each job keeps its state in <home>/jobs/<id>/job.json and its output in log.txt, so the
 GUI, the CLI and a later session all see the same history.
 
 Jobs run one at a time: training saturates the machine, and running two would only slow both.
@@ -29,7 +29,7 @@ HEARTBEAT_S = 5      # how often a live job's record is touched
 STALE_S = 60         # a queued or running job untouched this long belongs to an exited session
 SAVE_EVERY_S = 1.0   # progress is written at most this often
 
-# "step 120/2000 ..." from training/alfamedomega_train.py, "progress 3/40" from anything else.
+# "step 120/2000 ..." or "progress 3/40" lines from a job's command.
 PROGRESS_RE = re.compile(r"^(?:step|progress) (\d+)/(\d+)")
 SAVED_RE = re.compile(r"^saved (.+)$")
 

@@ -2,7 +2,7 @@
 
 A renderer is any callable `render(patch, pitch=60, velocity=0.8, seconds=1.0) -> np.ndarray`
 returning 48 kHz mono audio. In the plugin it is the engine itself on the Lite tier. In Python the
-real one is `render_patch` in training/alfamedomega_train.py (teacher programs, or a checkpoint;
+real one is `render_patch` in the removed pre-tensor trainer (training/alfamedomega_train.py, in git history) (teacher programs, or a checkpoint;
 needs torch). `SketchRenderer` is a small NumPy stand-in whose knobs have audible, monotone
 effects, used by the tests and as the default.
 """

@@ -1,4 +1,4 @@
-"""AMO queue integration without opening the legacy Models store or a DAW."""
+"""AMO queue integration without a DAW."""
 import json
 import os
 from pathlib import Path
@@ -12,22 +12,42 @@ from alfacc.cli import build_parser
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
+INPUT_CATEGORIES = ("audio", "midi", "gesture", "user_preference", "latent", "context", "wave_feature")
+
+
+def runtime_manifest(folder: Path, steps: int) -> dict:
+    """The smallest runtime-compiler manifest: one MIDI value -> one parameter, train + held-out."""
+    widths = {k: 0 for k in INPUT_CATEGORIES}
+    widths["midi"] = 1
+    groups = []
+    for index, value in enumerate((.2, .8)):
+        (folder / f"target-{index}.json").write_text(json.dumps({"ontology": "test", "tensors": {
+            "parameters": {"axes": ["parameter"], "shape": [1], "values": [value]}}}), encoding="utf-8")
+        inputs = {k: [] for k in INPUT_CATEGORIES}
+        inputs["midi"] = [value]
+        groups.append({"canonical_id": f"group-{index}", "split": "train" if index == 0 else "validation",
+                       "events": [{"inputs": inputs, "target_json": f"target-{index}.json"}]})
+    return {"schema": "amo.training-manifest/1", "category": "runtime", "ontology": "test",
+            "input_widths": widths, "hidden_width": 4, "schemas": {"parameters": {"axes": ["parameter"], "padded_shape": [1]}},
+            "steps": steps, "learning_rate": .02, "mask_weight": .1, "available_ram_bytes": 1_000_000_000,
+            "clock": {"period_samples": 7, "phase_samples": 2}, "mask_threshold": .5,
+            "bounds": {"parameters": [[0., 1.]]}, "seed": 7, "sequences": groups, "require_validation": True}
 
 
 def test_amo_jobs_use_selected_interpreter_and_private_checkpoint(tmp_path):
     manager = JobManager(tmp_path)
     model, manifest = tmp_path / "model.json", tmp_path / "manifest.json"
-    job = create_tensor_job(manager, REPOSITORY, "train-preference", [manifest, model], python="chosen-python", resume=True)
+    job = create_tensor_job(manager, REPOSITORY, "train-runtime", [manifest, model], python="chosen-python", resume=True)
     assert job["steps"][0]["argv"][0] == "chosen-python"
-    assert job["params"]["category"] == "user_preference"
+    assert job["params"]["category"] == "runtime"
     assert job["params"]["checkpoint"] != str(model)
     assert "--resume" in job["steps"][0]["argv"]
     assert Path(job["steps"][0]["cancel_file"]).is_absolute()
-    assert len(job["steps"]) == 1  # no legacy install/export step
+    assert len(job["steps"]) == 1
     with pytest.raises(ValueError, match="separate"):
         create_tensor_job(manager, REPOSITORY, "train", [manifest, model], checkpoint=model)
     parser = build_parser()
-    args = parser.parse_args(["amo", "--repository", str(REPOSITORY), "train-importance", str(manifest), str(model), "--resume", "--python", "torch-python"])
+    args = parser.parse_args(["amo", "--repository", str(REPOSITORY), "train-runtime", str(manifest), str(model), "--resume", "--python", "torch-python"])
     assert args.resume and args.python == "torch-python"
 
 
@@ -77,13 +97,9 @@ def test_real_training_job_cancel_from_another_manager_and_resume(tmp_path):
         pytest.skip("Set AMO_TRAINING_TEST_PYTHON to an installed PyTorch interpreter")
     manager = JobManager(tmp_path / "home")
     manifest, model = tmp_path / "manifest.json", tmp_path / "model.json"
-    data = {"schema": "amo.training-manifest/1", "category": "user_preference", "feature_widths": {"state": 1},
-            "hidden_width": 4, "steps": 100000, "learning_rate": .01, "available_ram_bytes": 1_000_000_000,
-            "seed": 2, "require_validation": True, "observations": [
-            {"group_id": "train", "first": {"state": [.8]}, "second": {"state": [.2]}, "preferred_first": True},
-            {"group_id": "held", "split": "validation", "first": {"state": [.7]}, "second": {"state": [.3]}, "preferred_first": True}]}
+    data = runtime_manifest(tmp_path, steps=100000)
     manifest.write_text(json.dumps(data), encoding="utf-8")
-    job = create_tensor_job(manager, REPOSITORY, "train-preference", [manifest, model], python=python, checkpoint_every=2)
+    job = create_tensor_job(manager, REPOSITORY, "train-runtime", [manifest, model], python=python, checkpoint_every=2)
     manager.enqueue(job["id"])
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
@@ -102,9 +118,9 @@ def test_real_training_job_cancel_from_another_manager_and_resume(tmp_path):
                              job["params"]["checkpoint"]], capture_output=True, text=True, check=True)
     data["steps"] = int(result.stdout.strip()) + 3
     manifest.write_text(json.dumps(data), encoding="utf-8")
-    resumed = create_tensor_job(manager, REPOSITORY, "train-preference", [manifest, model], python=python, resume=True)
+    resumed = create_tensor_job(manager, REPOSITORY, "train-runtime", [manifest, model], python=python, resume=True)
     done = manager.run(resumed["id"])
     assert done["status"] == SUCCEEDED, manager.read_log(resumed["id"])
     assert done["progress"] == [data["steps"], data["steps"]]
     assert str(model) in done["artifacts"]
-    assert json.loads(model.read_text())["category"] == "user_preference"
+    assert json.loads(model.read_text())["schema"].startswith("amo.runtime")

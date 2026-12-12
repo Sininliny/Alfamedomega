@@ -25,13 +25,13 @@ class AmoServiceTests(unittest.TestCase):
         self.assertEqual(code, 0)
         infer.assert_called_once()
 
-    def test_legacy_cli_and_runtime_compiler_export_remain_available(self):
+    def test_runtime_compiler_export_is_available_and_legacy_training_is_gone(self):
         parser = build_parser()
-        legacy = parser.parse_args(["train", "--smoke"])
-        self.assertEqual(legacy.tier, "lite")
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            parser.parse_args(["train", "--smoke"])
         runtime = parser.parse_args(["amo", "--repository", ".", "train-runtime", "events.json", "runtime.json"])
         self.assertEqual(runtime.action, "train-runtime")
-        self.assertIn("legacy method-vector", parser.format_help())
+        self.assertNotIn("legacy method-vector", parser.format_help())
 
     def test_tensor_service_failures_return_cli_error_code(self):
         with patch("alfacc.cli.train_tensor_model", side_effect=RuntimeError("Insufficient memory")):

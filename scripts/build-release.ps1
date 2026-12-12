@@ -41,8 +41,7 @@ function Invoke-Native {
     }
 }
 
-# 1. Plugin and standalone app. The first configure downloads JUCE and ONNX Runtime.
-#    CMAKE_BUILD_TYPE=Release is required by the ONNX Runtime dependency (docs/local-testing.md).
+# 1. Plugin and standalone app. The first configure downloads JUCE.
 if (-not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {
     Invoke-Native cmake @('-S', $repo, '-B', $build, '-A', 'x64',
         '-DCMAKE_BUILD_TYPE=Release', '-DALFA_BUILD_PLUGIN=ON')

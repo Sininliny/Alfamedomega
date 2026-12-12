@@ -12,8 +12,6 @@ the user starts a job. Opening the Centre or inspecting a manifest starts no opt
 |---|---|---|
 | WAV recognition | Train WAV model / `train` | `amo-dual-tensor-v1` weights-only PyTorch package |
 | Runtime tensor compiler | Train runtime compiler / `train-runtime` | `amo.runtime.gru/1` native weights, clocks, bounds and golden vectors |
-| Local preference | Train preference / `train-preference` | `amo.local-learning/1`, category `user_preference` |
-| Measured importance | Train importance / `train-importance` | `amo.local-learning/1`, category `context_importance` |
 
 These models have separate data, architecture and memory allowances. Published
 inference artifacts retain compact training summaries and data digests; complete
@@ -205,19 +203,9 @@ sequences remain training-only and carry no group-validation claim. Optional
 golden vectors; omission preserves the full sequence for compatibility). Preflight
 also checks the requested export footprint before optimization.
 
-Preference and importance manifests contain `feature_widths`, `hidden_width`, `seed`,
-`steps`, `learning_rate`, `available_ram_bytes` and `observations`. Every observation
-has a `group_id` and optional `split`. Preference rows supply `first`, `second` and
-boolean `preferred_first`. Importance rows supply `features` and measured nonnegative
-`impacts`; declare `dimension_count`, and include state, preference, context and
-relationship in the feature schema. Examples of both are checked in beside the
-controlled dataset plan. Synthetic example targets do not stand in for actual user
-ratings or measured musical importance.
-
-`rank-controls` evaluates a context importance model whose dimension count equals the
-controls of one X layer, for the features in CONTEXT.json, and writes a copy of the sound
-with `control_layers[layer].ranking` (`model` SHA-256, `name`, `importance`). The plugin's
-Play view orders that layer by it. The input sound is never overwritten.
+Local preference and context-importance training (`train-preference`, `train-importance`,
+`rank-controls`) was removed on 2026-12-05. The plugin still honours a
+`control_layers[layer].ranking` that a sound already carries.
 
 ## Cancel and resume
 
@@ -249,9 +237,6 @@ python -m training.amo preflight build/amo-training-dataset/manifest.json --cate
 python -m training.amo train build/amo-training-dataset/manifest.json build/amo-training.pt --checkpoint build/amo-training.checkpoint.pt
 python -m training.amo train build/amo-training-dataset/manifest.json build/amo-training.pt --checkpoint build/amo-training.checkpoint.pt --resume
 python -m training.amo evaluate-wav build/amo-training.pt build/amo-training-dataset/manifest.json build/amo-reconstruction.json
-python -m training.amo train-preference training/amo/examples/preference-manifest.json build/amo-preference.json
-python -m training.amo train-importance training/amo/examples/importance-manifest.json build/amo-importance.json
-python -m training.amo rank-controls SOUND.json build/amo-importance.json CONTEXT.json RANKED.json --layer 0
 ```
 
 The Centre CLI records the same durable jobs:
@@ -261,8 +246,6 @@ alfa-cc --home C:/AMO/Data amo --repository C:/source/code/Alfamedomega train MA
 alfa-cc --home C:/AMO/Data amo --repository C:/source/code/Alfamedomega train MANIFEST MODEL --job --resume --python C:/Python-Torch/python.exe
 alfa-cc amo --repository C:/source/code/Alfamedomega preflight MANIFEST --category runtime
 alfa-cc amo --repository C:/source/code/Alfamedomega train-runtime EVENTS_MANIFEST MODEL_JSON --job
-alfa-cc amo --repository C:/source/code/Alfamedomega train-preference FEEDBACK_MANIFEST MODEL_JSON
-alfa-cc amo --repository C:/source/code/Alfamedomega train-importance IMPACT_MANIFEST MODEL_JSON
 ```
 
 CPU is the explicit default. Set `device: "cuda:N"` and a positive
