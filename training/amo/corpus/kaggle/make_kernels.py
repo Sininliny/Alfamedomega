@@ -54,10 +54,11 @@ PARTS_GENERATE_SLUGS = ("amo-parts-generate-a", "amo-parts-generate-b")
 PARTS_TRAIN_SLUGS = ("amo-parts-train-a", "amo-parts-train-b")
 PARTS_EVALUATE_SLUG = "amo-parts-evaluate"
 PARTS_STAGE2_SLUG = "amo-parts-stage2"
-SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b")
+SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b", "amo-sep-generate-c", "amo-sep-generate-d")
 SEP_TRAIN_SLUGS = ("amo-sep-train-a", "amo-sep-train-b")
 SEP_EVALUATE_SLUG = "amo-sep-evaluate"
 SEP_TRANSCRIBE_SLUG = "amo-sep-transcribe"
+NOTES_MIX_SLUG = "amo-notes-mix"  # polyphonic mix transcriber (MIX-DESIGN.md §17)
 SEP_TRANSCRIBE_ARGS = ["--transcriber", "--remix", "0", "--epochs", "30", "--loss-weights",
                        '{"kind": "orpit", "separation": 0, "residual": 0, "presence": 0}']
 
@@ -545,8 +546,14 @@ def main():
     if not roots:
         raise SystemExit("no sep/shards under /kaggle/input: add the amo-sep-generate outputs")
     run(["nvidia-smi"])
+    start = ["--resume-search", "/kaggle/input"]
+    if SEP_INIT:  # a new run from the other slot's model (mounted): no resume search across slots
+        init = sorted(p for p in Path("/kaggle/input").rglob("run/model.pt") if "sep-train" in str(p))
+        if not init:
+            raise SystemExit("SEP_INIT is set but no sep-train run/model.pt is mounted")
+        start = ["--init", init[0]]
     command = [sys.executable, "-m", "training.amo.corpus.mixsep", "train", "/kaggle/working/run",
-               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--corpus", *roots, "--resume", "auto", *start,
                "--workers", os.cpu_count() or 2, *SEP_TRAIN_ARGS]
     print("$", " ".join(map(str, command)), flush=True)
     code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
@@ -555,6 +562,28 @@ def main():
           .get(code, f"training failed with exit code {{code}}"), flush=True)
     if code not in (0, 2):
         raise SystemExit(code)
+
+
+main()
+'''
+
+NOTES_TRAIN = r'''
+def main():
+    # GPU: note transcriber for separated tracks (MIX-DESIGN.md §16), then its test-window evaluation.
+    unpack()
+    roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
+    if not roots:
+        raise SystemExit("no sep/shards under /kaggle/input: add the amo-sep-generate outputs")
+    run(["nvidia-smi"])
+    command = [sys.executable, "-m", "training.amo.corpus.mixnotes", "train", "/kaggle/working/run",
+               "--corpus", *roots, "--resume", "auto", "--resume-search", "/kaggle/input",
+               "--workers", os.cpu_count() or 2, *NOTES_TRAIN_ARGS]
+    print("$", " ".join(map(str, command)), flush=True)
+    code = subprocess.run(list(map(str, command)), cwd=CODE).returncode
+    if code not in (0, 2):
+        raise SystemExit(f"training failed with exit code {{code}}")
+    run([sys.executable, "-m", "training.amo.corpus.mixnotes", "evaluate", "/kaggle/working/run/model.pt",
+         "--corpus", *roots, "--out", "/kaggle/working/transcriber-evaluation.json"], cwd=CODE)
 
 
 main()
@@ -570,12 +599,19 @@ def main():
     sep, mix, parts = found("sep-train"), found("mix-train"), found("parts-train")
     trans = found("sep-transcribe")
     with_notes = ["--transcriber", trans[0]] if trans else []
+    poly = found("notes-mix")
+    with_notes += ["--mix-transcriber", poly[0]] if poly else []
     roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
     if not sep or not roots:
         raise SystemExit(f"need an amo-sep-train output and the sep corpus, found {{sep}} {{roots}}")
     output = Path("/kaggle/working")
+    stop = ["--stop", SEP_EVAL_STOP] if SEP_EVAL_STOP else []
+    if SEP_EVAL_SWEEP:  # stop-rule sweep only
+        run([sys.executable, "-m", "training.amo.corpus.mixsep", "evaluate", sep[0], "--corpus", *roots,
+             "--scenes", SEP_EVAL_SCENES, "--out", output / "stop-sweep.json", "--sweep", *SEP_EVAL_SWEEP], cwd=CODE)
+        return
     run([sys.executable, "-m", "training.amo.corpus.mixsep", "evaluate", sep[0], "--corpus", *roots,
-         "--scenes", SEP_EVAL_SCENES, "--out", output / "separator-evaluation.json", *with_notes], cwd=CODE)
+         "--scenes", SEP_EVAL_SCENES, "--out", output / "separator-evaluation.json", *with_notes, *stop], cwd=CODE)
     if not SEP_EVAL_STAGE2 or not mix or not parts:
         print("two-stage evaluation off or no mix model / part encoder mounted: skipping it", flush=True)
         return
@@ -585,7 +621,8 @@ def main():
          "--per-shard", 100, "--workers", os.cpu_count() or 4], cwd=CODE)
     run([sys.executable, "-m", "training.amo.corpus.mixstage2", "evaluate", corpus, mix[0], "none",
          "--parts-encoder", parts[0], "--separator", sep[0], "--split", "test", "--scenes", MIX_STAGE2_SCENES,
-         "--workers", os.cpu_count() or 4, "--out", output / "sep-stage2.json", *with_notes], cwd=CODE)
+         "--workers", os.cpu_count() or 4, "--out", output / "sep-stage2.json", *with_notes,
+         *(["--sep-stop", SEP_EVAL_STOP] if SEP_EVAL_STOP else [])], cwd=CODE)
 
 
 main()
@@ -650,6 +687,19 @@ def main():
     parser.add_argument("--sep-eval-scenes", type=int, default=300)
     parser.add_argument("--sep-skip-stage2", action="store_true", help="separator metrics only")
     parser.add_argument("--sep-eval-slot", type=int, default=0, help="sep train slot the evaluation mounts (0=a, 1=b)")
+    parser.add_argument("--sep-generate-parts", type=int, default=2, choices=(2, 3, 4),
+                        help="separation corpus parts (amo-sep-generate-a..d, --sep-scenes scenes each)")
+    parser.add_argument("--sep-stop", default="", help="sep-evaluate stop rule THRESHOLD:QUIET_DB")
+    parser.add_argument("--sep-sweep", default="",
+                        help="sep-evaluate only sweeps these stop rules, e.g. '0.5:-24 0.8:-24 0.9:-18'")
+    parser.add_argument("--sep-init-from", type=int, choices=(0, 1),
+                        help="the other sep train slot starts a new run from this slot's model.pt (0=a, 1=b)")
+    parser.add_argument("--notes-args", default="--epochs 40",
+                        help="mixnotes train arguments for amo-sep-transcribe, as one string")
+    parser.add_argument("--mix-notes-args", default="--epochs 40 --patience 10",
+                        help="mixnotes train arguments for amo-notes-mix (--mix is added), as one string")
+    parser.add_argument("--sep-mix-transcriber", action="store_true",
+                        help="the evaluation also mounts amo-notes-mix (query separators, §17)")
     parser.add_argument("--sep-transcriber", action="store_true", help="the evaluation also mounts amo-sep-transcribe")
     parser.add_argument("train_args", nargs=argparse.REMAINDER,
                         help="extra arguments for training.amo.corpus.train after --, e.g. -- --epochs 150")
@@ -733,29 +783,40 @@ def main():
                      f"{args.mix_stage2_scenes}\n" + (build_library + PARTS_STAGE2).format(), gpu=False,
                      internet=True, kernel_sources=[f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}"])
     if args.sep:
-        for i, slug in enumerate(SEP_GENERATE_SLUGS):
+        for i, slug in enumerate(SEP_GENERATE_SLUGS[:args.sep_generate_parts]):
             write_kernel(args.out / f"sep-generate-{slug[-1]}", slug, "AMO sep generate " + slug[-1].upper(),
                          args.user, header + common + f"SEP_FIRST = {args.sep_first + i * args.sep_scenes}\n"
                          f"SEP_SCENES = {args.sep_scenes}\n" + (build_library + SEP_GENERATE).format(),
                          gpu=False, internet=True)
-        sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS]
+        sep_generated = [f"{args.user}/{slug}" for slug in SEP_GENERATE_SLUGS[:args.sep_generate_parts]]
         sep_train_args = ["--time-budget-hours", str(args.time_budget_hours), *extra]
-        for slug in SEP_TRAIN_SLUGS:
+        for i, slug in enumerate(SEP_TRAIN_SLUGS):
+            init = args.sep_init_from is not None and args.sep_init_from != i
             write_kernel(args.out / f"sep-train-{slug[-1]}", slug, "AMO sep train " + slug[-1].upper(),
                          args.user, header + common + f"SEP_TRAIN_ARGS = {sep_train_args!r}\n"
-                         + SEP_TRAIN.format(), gpu=True, internet=False, kernel_sources=sep_generated)
-        transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *SEP_TRANSCRIBE_ARGS]
+                         f"SEP_INIT = {init}\n" + SEP_TRAIN.format(), gpu=True, internet=False,
+                         kernel_sources=[*sep_generated, *([f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_init_from]}"]
+                                                           if init else [])])
+        transcribe_args = ["--time-budget-hours", str(args.time_budget_hours), *shlex.split(args.notes_args)]
         write_kernel(args.out / "sep-transcribe", SEP_TRANSCRIBE_SLUG, "AMO sep transcribe", args.user,
-                     header + common + f"SEP_TRAIN_ARGS = {transcribe_args!r}\n" + SEP_TRAIN.format(),
+                     header + common + f"NOTES_TRAIN_ARGS = {transcribe_args!r}\n" + NOTES_TRAIN.format(),
+                     gpu=True, internet=False, kernel_sources=sep_generated)
+        mix_notes_args = ["--time-budget-hours", str(args.time_budget_hours), "--mix",
+                          *shlex.split(args.mix_notes_args)]
+        write_kernel(args.out / "notes-mix", NOTES_MIX_SLUG, "AMO notes mix", args.user,
+                     header + common + f"NOTES_TRAIN_ARGS = {mix_notes_args!r}\n" + NOTES_TRAIN.format(),
                      gpu=True, internet=False, kernel_sources=sep_generated)
         write_kernel(args.out / "sep-evaluate", SEP_EVALUATE_SLUG, "AMO sep evaluate", args.user,
                      header + common + f"SEP_EVAL_SCENES = {args.sep_eval_scenes}\n"
-                     f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\nMIX_EVAL_SCENES = "
+                     f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\n"
+                     f"SEP_EVAL_SWEEP = {shlex.split(args.sep_sweep)!r}\nSEP_EVAL_STOP = {args.sep_stop!r}\n"
+                     "MIX_EVAL_SCENES = "
                      f"{args.mix_eval_scenes}\nMIX_STAGE2_SCENES = {args.mix_stage2_scenes}\n"
                      + (build_library + SEP_EVALUATE).format(), gpu=False, internet=True,
                      kernel_sources=[*sep_generated, f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_eval_slot]}",
                                      f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}",
-                                     *([f"{args.user}/{SEP_TRANSCRIBE_SLUG}"] if args.sep_transcriber else [])])
+                                     *([f"{args.user}/{SEP_TRANSCRIBE_SLUG}"] if args.sep_transcriber else []),
+                                     *([f"{args.user}/{NOTES_MIX_SLUG}"] if args.sep_mix_transcriber else [])])
     size = len(header) / 1024
     print(f"wrote {args.out} (embedded code {size:.0f} KiB, commit {commit()})")
 
