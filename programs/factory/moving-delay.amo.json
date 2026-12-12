@@ -11,7 +11,7 @@
     "projection_terms": 2,
     "routing_elements": 2,
     "state_elements": 1025,
-    "stored_tensor_elements": 35
+    "stored_tensor_elements": 75
   },
   "control_layers": [
     {
@@ -1305,5 +1305,70 @@
       ]
     }
   },
-  "tier": "Standard"
+  "tier": "Standard",
+  "wave_features": {
+    "descriptors": [
+      "tilt",
+      "attack",
+      "sustain",
+      "tail",
+      "noisiness",
+      "roughness",
+      "motion",
+      "width"
+    ],
+    "matrix": {
+      "axes": [
+        "destination",
+        "source"
+      ],
+      "shape": [
+        5,
+        8
+      ],
+      "values": [
+        0.0,
+        6e-05,
+        0.0,
+        0.0,
+        0.0,
+        7.5868e-05,
+        2.55906e-05,
+        0.0,
+        0.0,
+        -1.17771e-05,
+        0.0,
+        0.0,
+        0.0,
+        3.89385e-05,
+        5.98192e-05,
+        0.0,
+        0.0,
+        0.000504456,
+        0.0,
+        0.0,
+        0.0,
+        0.0244821,
+        0.0270566,
+        0.0,
+        0.0,
+        -0.0213752,
+        0.0,
+        0.0,
+        0.0,
+        -0.0579899,
+        0.098122,
+        0.0,
+        0.0,
+        0.0159867,
+        0.0,
+        0.0,
+        0.0,
+        -0.143758,
+        -0.0126593,
+        0.0
+      ]
+    },
+    "schema": "amo.wave-features/1"
+  }
 }
