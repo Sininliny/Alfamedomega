@@ -45,6 +45,22 @@ COMPRESS = 0.3
 SILENT = 1e-3  # an atom quieter than this (RMS relative to the window's mix) is not a target
 
 
+def harmonic_band_map(harmonics=16):
+    """[PITCHES, bands]: where a note's harmonics fall among the band-split bands (weight 1/h), each row
+    scaled to max 1 (MIX-DESIGN.md §17: the seed note's query as a per-band input)."""
+    edges = np.cumsum([0] + BAND_WIDTHS) * SR / N_FFT  # band edges in Hz
+    out = np.zeros((T.PITCHES, len(BAND_WIDTHS)), np.float32)
+    for p in range(T.PITCHES):
+        f0 = 440.0 * 2 ** ((p + T.PITCH_LOW - 69) / 12)
+        for h in range(1, harmonics + 1):
+            if h * f0 >= SR / 2:
+                break
+            k = int(np.searchsorted(edges, h * f0, side="right")) - 1
+            out[p, min(max(k, 0), len(BAND_WIDTHS) - 1)] += 1.0 / h
+        out[p] /= max(out[p].max(), 1e-9)
+    return out
+
+
 def mid(audio):
     return (audio[:, 0] + audio[:, 1]) * 0.5
 
@@ -197,7 +213,9 @@ def scene_audio(corpus, row):
 class Dataset:
     """Stored windows; with probability ``remix`` a new mixture of atoms from two windows of the split."""
 
-    def __init__(self, corpus, indices, seed, remix=0.5, epoch=0, min_level_db=None, subset=0.0, single=False):
+    def __init__(self, corpus, indices, seed, remix=0.5, epoch=0, min_level_db=None, subset=0.0, single=False,
+                 query=False):
+        self.query = query  # §17: also return a seed note (and a second one for the recursive step)
         self.single = single  # one atom alone (among those within 12 dB of the loudest): transcriber data
         self.subset = subset  # probability of training on a random sub-mix of the window's atoms
         self.corpus, self.indices, self.seed, self.remix, self.epoch = corpus, indices, seed, remix, epoch
@@ -247,7 +265,35 @@ class Dataset:
             rolls[s] = roll(notes[i])
         present = np.zeros(SLOTS, np.float32)
         present[:k] = 1
-        return {"mix": mix.astype(np.float32), "stems": padded, "roll": rolls, "present": present}
+        item = {"mix": mix.astype(np.float32), "stems": padded, "roll": rolls, "present": present}
+        if self.query:
+            item.update(seed_queries(rng, padded[:k], [notes[i] for i in order]))
+        return item
+
+
+def seed_query(note, frames=FRAMES):
+    """[frames, PITCHES] float: the frames one note sounds in (the query of §17)."""
+    return roll([note], frames)[..., 1]
+
+
+def seed_queries(rng, stems, notes, spread_db=20.0):
+    """Target atom + seed note for the first and the recursive query: atoms within ``spread_db`` of the
+    loudest that sound at least one note in the window (the second differs from the first)."""
+    level = np.sqrt(np.mean(stems.astype(np.float64) ** 2, 1)) + 1e-12
+    usable = [i for i in range(len(stems)) if level[i] >= level.max() * 10 ** (-spread_db / 20)
+              and any(n[0] < WINDOW / SR and n[0] + n[1] > 0 for n in notes[i])]
+    out = {}
+    for suffix in ("", "2"):
+        if not usable:
+            out["target" + suffix] = np.int64(-1)
+            out["query" + suffix] = np.zeros((FRAMES, T.PITCHES), np.float16)
+            continue
+        i = int(rng.choice(usable))
+        usable = [u for u in usable if u != i]
+        sounding = [n for n in notes[i] if n[0] < WINDOW / SR and n[0] + n[1] > 0]
+        out["target" + suffix] = np.int64(i)
+        out["query" + suffix] = seed_query(sounding[int(rng.integers(len(sounding)))]).astype(np.float16)
+    return out
 
 
 def collate(items):
@@ -264,6 +310,7 @@ def build_model(config):
     width = config["width"]
     detach = config.get("detach_slots", True)  # False for a transcriber, whose trunk serves the roll head
     band_pool = config.get("band_pool", False)  # keep which band carries the energy (pitch) in slot features
+    query = config.get("query", False)  # §17 note-query extraction
     bands = len(BAND_WIDTHS)
     edges = np.cumsum([0] + BAND_WIDTHS)
 
@@ -298,6 +345,13 @@ def build_model(config):
             if band_pool:  # per-band features, squeezed, kept apart per band: the roll head sees pitch
                 self.band_down = nn.Linear(width, 16)
                 self.slot_in = nn.Sequential(nn.LayerNorm(bands * 16), nn.Linear(bands * 16, width), nn.GELU())
+            if query:  # §17: the seed note enters per band; its timbre (pooled after block 0) FiLMs the rest
+                self.register_buffer("qmap", torch.from_numpy(harmonic_band_map()), persistent=False)
+                self.query_vec = nn.Parameter(torch.zeros(bands, width))
+                self.film = nn.ModuleList([nn.Linear(width, 2 * width) for _ in range(config["blocks"] - 1)])
+                for layer in self.film:  # start as the identity: a model initialised from run 4 is unchanged
+                    nn.init.zeros_(layer.weight)
+                    nn.init.zeros_(layer.bias)
             self.slot_rnn = nn.GRU(width, width, batch_first=True, bidirectional=True)
             self.roll = nn.Linear(2 * width, T.PITCHES * ROLL)
             self.presence = nn.Sequential(nn.Linear(2 * width, width), nn.GELU(), nn.Linear(width, 1))
@@ -305,15 +359,25 @@ def build_model(config):
         def spectrum(self, audio):
             return torch.stft(audio.float(), N_FFT, HOP, window=self.window, center=True, return_complex=True)
 
-        def forward(self, mix):
+        def forward(self, mix, query=None):
             x = self.spectrum(mix).transpose(1, 2)  # B, T, F complex
             b, t, _ = x.shape
             scale = x.abs().pow(2).mean((1, 2), keepdim=True).sqrt().clamp(min=1e-6)
             xr = torch.view_as_real(x / scale)  # B, T, F, 2
             h = torch.stack([emb(xr[:, :, lo:hi].reshape(b, t, -1))
                              for emb, lo, hi in zip(self.embed, edges[:-1], edges[1:])], 2)  # B, T, K, W
-            for block in self.blocks:
+            qb = None
+            if query is not None and hasattr(self, "qmap"):
+                qb = query.float()[:, :t] @ self.qmap  # B, T, K: the seed's harmonics per band and frame
+                h = h + (qb[..., None] * self.query_vec).to(h.dtype)
+            for i, block in enumerate(self.blocks):
                 h = block(h)
+                if qb is not None and i < len(self.blocks) - 1:
+                    if i == 0:
+                        w = qb.to(h.dtype)[..., None]
+                        z = (w * h).sum((1, 2)) / w.sum((1, 2)).clamp(min=1e-6)  # B, W: the seed's timbre
+                    gamma, beta = self.film[i](z).chunk(2, -1)
+                    h = h * (1 + gamma[:, None, None]) + beta[:, None, None]
             logits = torch.cat([head(h[:, :, i]).view(b, t, SLOTS + 1, -1)
                                 for i, head in enumerate(self.masks)], -1)  # B, T, S+1, F
             masks = logits.float().softmax(2)
@@ -448,6 +512,56 @@ def one_and_rest_losses(model, out, batch, weights, targets):
     return total, {k: float(v.detach()) for k, v in losses.items()}, metrics
 
 
+def query_terms(x, masks, target):
+    """§17 loss per item: the "one" channel against the queried atom (relative to its level) plus the
+    "rest" channel against x minus it (relative to the mix level). x [B,T,F], target [B,T,F]."""
+    norm = x.abs().mean((1, 2))[:, None, None].clamp(min=1e-6)
+    xn, tn = x / norm, target / norm
+    one = (masks[:, :, 1] * xn - tn).abs().mean((1, 2)) / tn.abs().mean((1, 2)).clamp(min=1e-3)
+    rest = (masks[:, :, 0] * xn - (xn - tn)).abs().mean((1, 2))
+    residual = (masks[:, :, 2:] * xn.abs()[:, :, None]).mean((1, 2, 3)) * SLOTS
+    return one + rest, residual
+
+
+def query_losses(model, out, batch, weights, targets):
+    """Note-query extraction (MIX-DESIGN.md §17): extract the atom that plays the seed note. With
+    weights["recursive"] = q, a batch is followed with probability q by a second query (another atom) on
+    the network's own rest."""
+    import torch
+    x, masks = out["spectrum"], out["masks"]
+    b = x.shape[0]
+    rows = torch.arange(b, device=x.device)
+    valid = batch["target"] >= 0
+    target = batch["target"].clamp(min=0)
+    sep, residual = query_terms(x, masks, targets[rows, target])
+    w = valid.float()
+    losses = {"separation": (sep * w).sum() / w.sum().clamp(min=1),
+              "residual": (residual * w).sum() / w.sum().clamp(min=1)}
+    keep = valid & (batch["target2"] >= 0)
+    if model.training and weights.get("recursive", 0) > 0 and bool(keep.any()) \
+            and float(torch.rand(())) < weights["recursive"]:
+        with torch.no_grad():
+            rest_wave = torch.istft((masks[:, :, 0].detach() * x).transpose(1, 2), N_FFT, HOP, window=model.window,
+                                    center=True, length=batch["stems"].shape[-1])
+        with torch.autocast(x.device.type, dtype=torch.float16, enabled=x.is_cuda and not weights.get("no_amp", False)):
+            out2 = model(rest_wave[keep], batch["query2"][keep])
+        sep2, residual2 = query_terms(out2["spectrum"], out2["masks"], targets[keep, batch["target2"][keep]])
+        losses["separation"] = (losses["separation"] + sep2.mean()) / 2
+        losses["residual"] = (losses["residual"] + residual2.mean()) / 2
+    total = sum(weights[k] * v for k, v in losses.items())
+    losses["roll"] = losses["presence"] = x.new_zeros(())  # logged by the shared training loop
+    with torch.no_grad():
+        wave = torch.istft((masks[:, :, 1] * x).transpose(1, 2), N_FFT, HOP, window=model.window, center=True,
+                           length=batch["stems"].shape[-1])
+        ref = batch["stems"][rows, target].float()
+        ref, wave = ref - ref.mean(-1, keepdim=True), wave - wave.mean(-1, keepdim=True)
+        scale = (wave * ref).sum(-1, keepdim=True) / (ref * ref).sum(-1, keepdim=True).clamp(min=1e-9)
+        sdr = 10 * torch.log10((scale * ref).pow(2).sum(-1).clamp(min=1e-12)
+                               / (wave - scale * ref).pow(2).sum(-1).clamp(min=1e-12))
+        si = float((sdr * w).sum() / w.sum().clamp(min=1))
+    return total, {k: float(v.detach()) for k, v in losses.items()}, {"count_acc": 0.0, "si_sdr": si}
+
+
 def compute_losses(model, out, batch, weights):
     import torch
     import torch.nn.functional as F
@@ -457,6 +571,8 @@ def compute_losses(model, out, batch, weights):
     targets = model.spectrum(batch["stems"].flatten(0, 1)).view(b, SLOTS, BINS, -1).transpose(2, 3)  # B,S,T,F
     if weights.get("kind") == "orpit":
         return one_and_rest_losses(model, out, batch, weights, targets)
+    if weights.get("kind") == "query":
+        return query_losses(model, out, batch, weights, targets)
     complex_loss = weights.get("kind", "compressed") == "complex"
     norm = x.abs().mean((1, 2))[:, None, None, None].clamp(min=1e-6)
     if complex_loss:  # L1 on the complex spectrum, relative to the mix level (no silent-bin blow-up)
@@ -546,7 +662,7 @@ def run_validation(model, data, device, amp_dtype, weights, batch_size, workers,
                 break
             batch = to_device(batch, device)
             with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                out = model(batch["mix"])
+                out = model(batch["mix"], batch.get("query"))
             total, losses, metrics = compute_losses(model, out, batch, weights)
             for k, v in {"loss": float(total.detach()), **losses, **metrics}.items():
                 sums[k] = sums.get(k, 0.0) + v
@@ -568,13 +684,14 @@ def train(args):
     corpus = load_corpus(args.corpus)
     limit = args.max_scenes or None
     train_set = Dataset(corpus, split_indices(corpus, "train")[:limit], args.seed, remix=args.remix,
-                        min_level_db=args.min_level_db, subset=args.subset, single=args.transcriber)
+                        min_level_db=args.min_level_db, subset=args.subset, single=args.transcriber,
+                        query=args.query)
     val_set = Dataset(corpus, split_indices(corpus, "validation")[:limit], args.seed + 1, remix=0.0,
-                      min_level_db=args.min_level_db, single=args.transcriber)
+                      min_level_db=args.min_level_db, single=args.transcriber, query=args.query)
     log(f"windows {args.corpus}: {len(train_set)} train / {len(val_set)} validation", log_path)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = torch.float16 if device.type == "cuda" and not args.no_amp else None
-    config = {"width": args.width, "blocks": args.blocks, "band_pool": True}
+    config = {"width": args.width, "blocks": args.blocks, "band_pool": True, **({"query": True} if args.query else {})}
     if args.transcriber:
         config["detach_slots"] = False
     weights = {**DEFAULT_WEIGHTS, **json.loads(args.loss_weights or "{}"), "no_amp": bool(args.no_amp)}
@@ -634,7 +751,7 @@ def train(args):
             for group in optimizer.param_groups:
                 group["lr"] = learning_rate(step, total_steps, args.lr, args.warmup)
             with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                out = model(batch["mix"])
+                out = model(batch["mix"], batch.get("query"))
             total, losses, metrics = compute_losses(model, out, batch, weights)
             optimizer.zero_grad(set_to_none=True)
             scaler.scale(total).backward()
@@ -705,6 +822,9 @@ class Separator:
         self.device = device
         self.kind = package.get("weights", {}).get("kind", "compressed")
         self.transcriber = None  # set to a Transcriber to take notes from each separated track
+        self.mix_transcriber = None  # polyphonic mixnotes model: the seed notes of a query model (§17)
+        if package["config"].get("query"):
+            self.kind = "query"
         self.threshold, self.quiet_db = 0.5, -24.0  # auto-mode stop rule (see evaluate --sweep)
 
     def set_stop(self, rule):
@@ -718,12 +838,51 @@ class Separator:
         ``count`` = K runs exactly K-1 extractions and keeps the rest as the K-th track."""
         threshold = self.threshold if threshold is None else threshold
         quiet_db = self.quiet_db if quiet_db is None else quiet_db
+        if self.kind == "query":
+            return self.extract_query(mix, count, quiet_db)
         tracks = (self.extract(mix, threshold, count, quiet_db) if self.kind == "orpit"
                   else self.separate_slots(mix, threshold))
         if self.transcriber is not None:
             for t in tracks:
                 if t.get("rest") or self.kind != "orpit":
                     t["notes"] = self.transcriber.notes(t["track"])
+        return tracks
+
+    def extract_query(self, mix, count, quiet_db, tolerance=0.05):
+        """§17: notes of the mix (polyphonic transcriber) -> repeatedly query the loudest uncovered note
+        (length x velocity), extract the atom that plays it, transcribe the track and mark the mix notes it
+        explains as covered. Auto mode stops when every note is covered or the rest is ``quiet_db`` under
+        the mix; ``count`` = K stops after K tracks."""
+        if self.mix_transcriber is None:
+            raise SystemExit("a query separator needs a polyphonic mix transcriber (--mix-transcriber)")
+        torch = self.torch
+        mix = np.asarray(mix, np.float32)
+        frames = 1 + len(mix) // HOP
+        pending = list(self.mix_transcriber.notes(mix))
+        tracks = []
+        with torch.no_grad():
+            current = torch.from_numpy(mix).to(self.device)
+            level = float(current.pow(2).mean().sqrt())
+            while pending and len(tracks) < (count or SLOTS):
+                seed = max(pending, key=lambda n: n[1] * n[3])
+                query = torch.from_numpy(seed_query(seed, frames)).to(self.device)
+                out = self.model(current.mean(1)[None], query[None])
+                stereo = torch.stft(current.T, N_FFT, HOP, window=self.model.window, center=True,
+                                    return_complex=True)  # 2, F, T
+                masks = out["masks"][0].permute(1, 2, 0)  # S+1, F, T
+                one, rest = (torch.istft(stereo * masks[c][None], N_FFT, HOP, window=self.model.window,
+                                         center=True, length=len(mix)).T for c in (1, 0))
+                track = one.cpu().numpy().astype(np.float64)
+                notes = self.transcriber.notes(track) if self.transcriber is not None else [seed]
+                explained = lambda n: any(m[2] == n[2] and abs(m[0] - n[0]) <= tolerance  # noqa: E731
+                                          for m in notes)
+                pending = [n for n in pending if n is not seed and not explained(n)]
+                rest_db = 20 * math.log10(max(float(rest.pow(2).mean().sqrt()), 1e-12) / max(level, 1e-12))
+                tracks.append({"slot": len(tracks), "track": track, "notes": notes or [seed], "presence": 1.0,
+                               "seed": seed, "rest_db": rest_db})
+                current = rest
+                if not count and rest_db < quiet_db:
+                    break
         return tracks
 
     def extract(self, mix, threshold, count, quiet_db):
@@ -904,6 +1063,8 @@ def evaluate(args):
     separator.set_stop(args.stop)
     if args.transcriber:
         separator.transcriber = Transcriber(args.transcriber)
+    if args.mix_transcriber:
+        separator.mix_transcriber = Transcriber(args.mix_transcriber)
     corpus = load_corpus(args.corpus)
     rows = []
     for index in split_indices(corpus, "test")[:args.scenes]:
@@ -932,10 +1093,11 @@ def evaluate(args):
         result["mix_si_sdr"] = [si_sdr(mix, s) for s in stems if si_sdr(mix, s) is not None]
         result["irm_si_sdr"] = [v for v in (si_sdr(t, s) for t, s in zip(ideal_masks(mix, stems), stems))
                                 if v is not None]
-        every = [s["track"][:, 0] for s in separator.separate(np.stack([mix, mix], 1), threshold=-1.0)]
-        cost = np.array([[-(si_sdr(t, s) or -60.0) for s in stems] for t in every])
-        r, c = linear_sum_assignment(cost)
-        result["all_slots_si_sdr"] = [float(-cost[i, j]) for i, j in zip(r, c)]
+        if separator.kind != "query":
+            every = [s["track"][:, 0] for s in separator.separate(np.stack([mix, mix], 1), threshold=-1.0)]
+            cost = np.array([[-(si_sdr(t, s) or -60.0) for s in stems] for t in every])
+            r, c = linear_sum_assignment(cost)
+            result["all_slots_si_sdr"] = [float(-cost[i, j]) for i, j in zip(r, c)]
         rows.append(result)
     flat = lambda key: [x for r in rows for x in r.get(key, [])]  # noqa: E731
     summary = {"scenes": len(rows), "count_acc": float(np.mean([r["count_ok"] for r in rows])),
@@ -979,6 +1141,7 @@ def parse(argv=None):
     t.add_argument("--blocks", type=int, default=6)
     t.add_argument("--transcriber", action="store_true",
                    help="train a note transcriber on single atoms (use with kind orpit, separation 0)")
+    t.add_argument("--query", action="store_true", help="note-query extraction (§17; use kind query)")
     t.add_argument("--remix", type=float, default=0.5)
     t.add_argument("--subset", type=float, default=0.0, help="probability of a random sub-mix (one-and-rest)")
     t.add_argument("--min-level-db", type=float, help="atoms quieter than this relative to the mix are residual")
@@ -1001,6 +1164,7 @@ def parse(argv=None):
     e.add_argument("--scenes", type=int, default=300)
     e.add_argument("--out", default="separator-evaluation.json")
     e.add_argument("--transcriber", help="take each track's notes from this transcriber model.pt")
+    e.add_argument("--mix-transcriber", help="polyphonic mixnotes model.pt (seed notes of a query separator)")
     e.add_argument("--stop", help="auto-mode stop rule THRESHOLD:QUIET_DB (default 0.5:-24)")
     e.add_argument("--sweep", nargs="+", help="stop rules THRESHOLD:QUIET_DB to compare (one-and-rest models)")
     return parser.parse_args(argv)

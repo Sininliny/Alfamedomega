@@ -31,3 +31,11 @@ def test_decode_reads_back_a_roll():
     for got, want in zip(decoded, notes):
         assert abs(got[0] - want[0]) < 0.01 and abs(got[1] - want[1]) < 0.05 and abs(got[3] - want[3]) < 1e-6
     assert M.mixsep.note_f1(decoded, notes) == 1.0
+
+
+def test_decode_poly_reads_back_overlapping_notes():
+    notes = [[0.2, 1.0, 40, 0.7], [0.5, 0.5, 47, 0.4], [0.5, 0.3, 52, 0.9], [1.6, 0.4, 40, 0.5]]
+    roll = T.piano_roll(notes, M.mixsep.FRAMES)[..., :M.ROLL_USED]
+    decoded = M.decode_poly(roll)
+    assert sorted(n[2] for n in decoded) == [40, 40, 47, 52]
+    assert M.mixsep.note_f1(decoded, notes) == 1.0

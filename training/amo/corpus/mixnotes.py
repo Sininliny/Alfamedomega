@@ -83,9 +83,10 @@ class Dataset:
     """One atom of a stored window (any atom within ``spread_db`` of the loudest), with probability
     ``leak`` plus the window's other atoms at ``leak_db`` (uniform) relative to it: separation leakage."""
 
-    def __init__(self, corpus, indices, seed, epoch=0, leak=0.7, leak_db=(-30.0, -6.0), spread_db=30.0):
+    def __init__(self, corpus, indices, seed, epoch=0, leak=0.7, leak_db=(-30.0, -6.0), spread_db=30.0, mix=False):
         self.corpus, self.indices, self.seed, self.epoch = corpus, indices, seed, epoch
         self.leak, self.leak_db, self.spread_db = leak, leak_db, spread_db
+        self.mix = mix  # polyphonic mode (MIX-DESIGN.md §17): the whole window, union of every atom's notes
 
     def __len__(self):
         return len(self.indices)
@@ -94,6 +95,8 @@ class Dataset:
         rng = np.random.default_rng([self.seed, self.epoch, position])
         row = self.corpus["rows"][self.indices[position]]
         _, stems = mixsep.scene_audio(self.corpus, row)
+        if self.mix:
+            return self.mixture(rng, row, stems)
         level = np.sqrt(np.mean(stems.astype(np.float64) ** 2, 1)) + 1e-12
         pick = int(rng.choice(np.flatnonzero(level >= level.max() * 10 ** (-self.spread_db / 20))))
         audio = stems[pick].astype(np.float32).copy()
@@ -104,6 +107,34 @@ class Dataset:
                 audio += stems[i] * np.float32(gain)
         audio *= np.float32(10 ** (rng.uniform(-12, 6) / 20) * 0.3 / max(float(np.abs(audio).max()), 1e-6))
         return {"audio": audio, "roll": mixsep.roll(row["atoms"][pick]["notes"])[..., :ROLL_USED]}
+
+
+    def mixture(self, rng, row, stems):
+        """Atoms re-summed with random gains (+-6 dB; labels unchanged); target = union of their rolls,
+        dropping atoms more than ``spread_db`` under the loudest (inaudible in the mix)."""
+        gains = 10 ** (rng.uniform(-6, 6, len(stems)) / 20) if rng.random() < 0.5 else np.ones(len(stems))
+        stems = stems * gains[:, None].astype(np.float32)
+        audio = stems.sum(0)
+        level = np.sqrt(np.mean(stems.astype(np.float64) ** 2, 1)) + 1e-12
+        audible = level >= level.max() * 10 ** (-self.spread_db / 20)
+        target = np.zeros((mixsep.FRAMES, T.PITCHES, ROLL_USED), np.float32)
+        for atom, keep in zip(row["atoms"], audible):
+            if keep:
+                target = np.maximum(target, mixsep.roll(atom["notes"])[..., :ROLL_USED])
+        audio = audio * np.float32(10 ** (rng.uniform(-12, 6) / 20) * 0.3 / max(float(np.abs(audio).max()), 1e-6))
+        return {"audio": audio.astype(np.float32), "roll": target.astype(np.float16)}
+
+    def notes_at(self, position):
+        """Reference notes for ``position``: the picked atom's, or every audible atom's in mix mode."""
+        if not self.mix:
+            return row_notes(self, position)
+        rng = np.random.default_rng([self.seed, self.epoch, position])
+        row = self.corpus["rows"][self.indices[position]]
+        _, stems = mixsep.scene_audio(self.corpus, row)
+        gains = 10 ** (rng.uniform(-6, 6, len(stems)) / 20) if rng.random() < 0.5 else np.ones(len(stems))
+        level = np.sqrt(np.mean((stems * gains[:, None]).astype(np.float64) ** 2, 1)) + 1e-12
+        audible = level >= level.max() * 10 ** (-self.spread_db / 20)
+        return [n for atom, keep in zip(row["atoms"], audible) if keep for n in atom["notes"]]
 
 
 def collate(items):
@@ -213,6 +244,39 @@ def decode(probabilities, onset_threshold=0.5, frame_threshold=0.4, min_frames=3
     return notes
 
 
+def decode_poly(probabilities, onset_threshold=0.5, frame_threshold=0.4, min_frames=3):
+    """Polyphonic notes: per pitch, a note starts at an onset peak (or where the frame head rises without
+    one, held from before) and ends when the frame head drops under ``frame_threshold`` or at the next
+    onset peak of that pitch."""
+    onset, frame, velocity, offset = (probabilities[..., i] for i in range(4))
+    rate = SR / HOP
+    frames = len(frame)
+    notes = []
+    for p in range(frame.shape[1]):
+        o, f = onset[:, p], frame[:, p]
+        peak = (o >= onset_threshold) & (o >= np.r_[o[:1], o[:-1]]) & (o >= np.r_[o[1:], o[-1:]])
+        start, has_onset = None, False
+
+        def close(end):
+            if start is not None and (has_onset or end - start >= min_frames):
+                shift = float(np.clip(offset[start, p], 0, 1)) if has_onset else 0.5
+                notes.append([max((start + shift - 0.5) / rate, 0.0), max((end - start) / rate, 1.0 / rate),
+                              p + T.PITCH_LOW, float(np.clip(velocity[start, p], 0.05, 1.0))])
+
+        for t in range(frames):
+            if peak[t] and (start is None or t > start):
+                close(t)
+                start, has_onset = t, True
+            elif f[t] >= frame_threshold:
+                if start is None:
+                    start, has_onset = t, False
+            elif start is not None:
+                close(t)
+                start = None
+        close(frames)
+    return sorted(notes)
+
+
 class Transcriber:
     """Notes of one separated track (stereo or mono, any length)."""
 
@@ -227,6 +291,7 @@ class Transcriber:
         self.model.eval()
         self.device = device
         self.thresholds = package.get("thresholds", {})
+        self.poly = bool(package["config"].get("poly", False))
 
     def probabilities(self, track):
         torch = self.torch
@@ -236,7 +301,7 @@ class Transcriber:
             return torch.sigmoid(self.model(mono[None])[0].float()).cpu().numpy()
 
     def notes(self, track):
-        return decode(self.probabilities(track), **self.thresholds)
+        return (decode_poly if self.poly else decode)(self.probabilities(track), **self.thresholds)
 
 
 # --------------------------------------------------------------------- train
@@ -264,12 +329,13 @@ def train(args):
     began = time.monotonic()
     corpus = mixsep.load_corpus(args.corpus)
     limit = args.max_scenes or None
-    train_set = Dataset(corpus, mixsep.split_indices(corpus, "train")[:limit], args.seed, leak=args.leak)
-    val_set = Dataset(corpus, mixsep.split_indices(corpus, "validation")[:limit], args.seed + 1, leak=args.leak)
+    train_set = Dataset(corpus, mixsep.split_indices(corpus, "train")[:limit], args.seed, leak=args.leak, mix=args.mix)
+    val_set = Dataset(corpus, mixsep.split_indices(corpus, "validation")[:limit], args.seed + 1, leak=args.leak,
+                      mix=args.mix)
     log(f"windows: {len(train_set)} train / {len(val_set)} validation", log_path)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp_dtype = torch.float16 if device.type == "cuda" and not args.no_amp else None
-    config = {"width": args.width, "hidden": args.hidden}
+    config = {"width": args.width, "hidden": args.hidden, **({"poly": True} if args.mix else {})}
     weights = {**DEFAULT_WEIGHTS, **json.loads(args.loss_weights or "{}")}
     model = build_model(config).to(device)
     log(f"model {sum(p.numel() for p in model.parameters()) / 1e6:.3f} M parameters on {device}", log_path)
@@ -403,8 +469,9 @@ def note_f1_of(model, data, device, batch_size, workers, windows, thresholds=Non
             probs = torch.sigmoid(model(torch.from_numpy(batch["audio"]).to(device)).float()).cpu().numpy()
             for j in range(len(probs)):
                 # a note held from before the window has no onset to match: leave those out
-                notes = [n for n in decode(probs[j], **(thresholds or {})) if n[0] >= 1.5 * HOP / SR]
-                truth = [n for n in row_notes(data, i * batch_size + j) if n[0] >= 1.5 * HOP / SR]
+                decoder = decode_poly if data.mix else decode
+                notes = [n for n in decoder(probs[j], **(thresholds or {})) if n[0] >= 1.5 * HOP / SR]
+                truth = [n for n in data.notes_at(i * batch_size + j) if n[0] >= 1.5 * HOP / SR]
                 scores.append(mixsep.note_f1(notes, truth))
     return float(np.mean(scores)) if scores else 0.0
 
@@ -421,8 +488,9 @@ def evaluate(args):
     corpus = mixsep.load_corpus(args.corpus)
     test = mixsep.split_indices(corpus, "test")[:args.windows]
     results = {}
-    for name, leak in (("clean", 0.0), ("leaky", 1.0)):
-        data = Dataset(corpus, test, 7, leak=leak)
+    modes = (("mix", 0.0, True),) if transcriber.poly else (("clean", 0.0, False), ("leaky", 1.0, False))
+    for name, leak, mix in modes:
+        data = Dataset(corpus, test, 7, leak=leak, mix=mix)
         for onset_threshold in (0.3, 0.5, 0.7):
             for frame_threshold in (0.3, 0.5):
                 key = f"{name} onset {onset_threshold} frame {frame_threshold}"
@@ -448,6 +516,7 @@ def parse(argv=None):
     t.add_argument("--width", type=int, default=32)
     t.add_argument("--hidden", type=int, default=48)
     t.add_argument("--leak", type=float, default=0.7, help="probability of mixing the other atoms in quietly")
+    t.add_argument("--mix", action="store_true", help="polyphonic mix transcriber (whole window, all atoms' notes)")
     t.add_argument("--loss-weights")
     t.add_argument("--workers", type=int, default=4)
     t.add_argument("--seed", type=int, default=20261204)

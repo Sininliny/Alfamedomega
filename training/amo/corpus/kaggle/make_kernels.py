@@ -58,6 +58,7 @@ SEP_GENERATE_SLUGS = ("amo-sep-generate-a", "amo-sep-generate-b", "amo-sep-gener
 SEP_TRAIN_SLUGS = ("amo-sep-train-a", "amo-sep-train-b")
 SEP_EVALUATE_SLUG = "amo-sep-evaluate"
 SEP_TRANSCRIBE_SLUG = "amo-sep-transcribe"
+NOTES_MIX_SLUG = "amo-notes-mix"  # polyphonic mix transcriber (MIX-DESIGN.md §17)
 SEP_TRANSCRIBE_ARGS = ["--transcriber", "--remix", "0", "--epochs", "30", "--loss-weights",
                        '{"kind": "orpit", "separation": 0, "residual": 0, "presence": 0}']
 
@@ -598,6 +599,8 @@ def main():
     sep, mix, parts = found("sep-train"), found("mix-train"), found("parts-train")
     trans = found("sep-transcribe")
     with_notes = ["--transcriber", trans[0]] if trans else []
+    poly = found("notes-mix")
+    with_notes += ["--mix-transcriber", poly[0]] if poly else []
     roots = sorted({{p.parents[2] for p in Path("/kaggle/input").rglob("sep/shards/*/complete.json")}})
     if not sep or not roots:
         raise SystemExit(f"need an amo-sep-train output and the sep corpus, found {{sep}} {{roots}}")
@@ -693,6 +696,10 @@ def main():
                         help="the other sep train slot starts a new run from this slot's model.pt (0=a, 1=b)")
     parser.add_argument("--notes-args", default="--epochs 40",
                         help="mixnotes train arguments for amo-sep-transcribe, as one string")
+    parser.add_argument("--mix-notes-args", default="--epochs 40 --patience 10",
+                        help="mixnotes train arguments for amo-notes-mix (--mix is added), as one string")
+    parser.add_argument("--sep-mix-transcriber", action="store_true",
+                        help="the evaluation also mounts amo-notes-mix (query separators, §17)")
     parser.add_argument("--sep-transcriber", action="store_true", help="the evaluation also mounts amo-sep-transcribe")
     parser.add_argument("train_args", nargs=argparse.REMAINDER,
                         help="extra arguments for training.amo.corpus.train after --, e.g. -- --epochs 150")
@@ -794,6 +801,11 @@ def main():
         write_kernel(args.out / "sep-transcribe", SEP_TRANSCRIBE_SLUG, "AMO sep transcribe", args.user,
                      header + common + f"NOTES_TRAIN_ARGS = {transcribe_args!r}\n" + NOTES_TRAIN.format(),
                      gpu=True, internet=False, kernel_sources=sep_generated)
+        mix_notes_args = ["--time-budget-hours", str(args.time_budget_hours), "--mix",
+                          *shlex.split(args.mix_notes_args)]
+        write_kernel(args.out / "notes-mix", NOTES_MIX_SLUG, "AMO notes mix", args.user,
+                     header + common + f"NOTES_TRAIN_ARGS = {mix_notes_args!r}\n" + NOTES_TRAIN.format(),
+                     gpu=True, internet=False, kernel_sources=sep_generated)
         write_kernel(args.out / "sep-evaluate", SEP_EVALUATE_SLUG, "AMO sep evaluate", args.user,
                      header + common + f"SEP_EVAL_SCENES = {args.sep_eval_scenes}\n"
                      f"SEP_EVAL_STAGE2 = {not args.sep_skip_stage2}\n"
@@ -803,7 +815,8 @@ def main():
                      + (build_library + SEP_EVALUATE).format(), gpu=False, internet=True,
                      kernel_sources=[*sep_generated, f"{args.user}/{SEP_TRAIN_SLUGS[args.sep_eval_slot]}",
                                      f"{args.user}/{MIX_TRAIN_SLUGS[0]}", f"{args.user}/{PARTS_TRAIN_SLUGS[0]}",
-                                     *([f"{args.user}/{SEP_TRANSCRIBE_SLUG}"] if args.sep_transcriber else [])])
+                                     *([f"{args.user}/{SEP_TRANSCRIBE_SLUG}"] if args.sep_transcriber else []),
+                                     *([f"{args.user}/{NOTES_MIX_SLUG}"] if args.sep_mix_transcriber else [])])
     size = len(header) / 1024
     print(f"wrote {args.out} (embedded code {size:.0f} KiB, commit {commit()})")
 

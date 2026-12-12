@@ -66,3 +66,23 @@ class BuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_harmonic_band_map_and_seed_queries():
+    import numpy as np
+    from training.amo.corpus import mixsep as S
+    from training.amo.corpus import mixtargets as T
+    bands = S.harmonic_band_map()
+    assert bands.shape == (T.PITCHES, len(S.BAND_WIDTHS))
+    assert np.allclose(bands.max(1), 1.0)
+    # a higher note puts its fundamental in a higher (or the same) band
+    assert bands[60].argmax() >= bands[10].argmax()
+    rng = np.random.default_rng(0)
+    stems = np.stack([np.ones(S.WINDOW, np.float32), np.ones(S.WINDOW, np.float32) * 0.5,
+                      np.ones(S.WINDOW, np.float32) * 1e-4])
+    notes = [[[0.5, 0.5, 40, 0.8]], [[1.0, 1.0, 52, 0.6]], [[0.2, 0.2, 60, 0.9]]]
+    q = S.seed_queries(rng, stems, notes)
+    assert {int(q["target"]), int(q["target2"])} == {0, 1}  # the -80 dB atom is never a target
+    for suffix in ("", "2"):
+        pitch = notes[int(q["target" + suffix])][0][2] - T.PITCH_LOW
+        assert q["query" + suffix][:, pitch].sum() > 0 and q["query" + suffix].sum() == q["query" + suffix][:, pitch].sum()
