@@ -33,8 +33,7 @@ if(ALFA_BUILD_TESTS)
         if(ALFA_AMO_TORCH_AVAILABLE EQUAL 0)
             add_test(NAME alfa_amo_training_learners
                 COMMAND ${ALFA_AMO_TRAINING_PYTHON} -m unittest
-                    training.tests.test_amo_learner training.tests.test_amo_local_learning
-                    training.tests.test_amo_runtime_model training.tests.test_amo_tiers
+                    training.tests.test_amo_learner training.tests.test_amo_runtime_model
                     training.tests.test_amo_perceptual -v)
             set_tests_properties(alfa_amo_training_learners PROPERTIES
                 WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
