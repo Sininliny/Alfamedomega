@@ -34,13 +34,12 @@ QLabel#mono {{ font-family: {MONO}; }}
 QFrame#card {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 8px; }}
 QFrame#card[installed="true"] {{ border-color: {t['accent']}; }}
 
-QListWidget#nav {{ background: {t['panel']}; border: none; border-right: 1px solid {t['line']};
-    padding-top: 8px; outline: 0; }}
-QListWidget#nav::item {{ padding: 10px 16px; margin: 2px 8px; border-radius: 6px; color: {t['text2']}; }}
-QListWidget#nav::item:selected {{ background: {t['line']}; color: {t['text']};
-    border-left: 3px solid {t['accent']}; }}
-QListWidget#nav::item:hover:!selected {{ background: #22252A; }}
-
+QFrame#header {{ background: {t['panel']}; border-bottom: 1px solid {t['line']}; }}
+QMenu {{ background: {t['panel']}; border: 1px solid {t['line']}; padding: 5px; }}
+QMenu::item {{ padding: 7px 26px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {t['line']}; color: {t['accent']}; }}
+QMenu::separator {{ height: 1px; background: {t['line']}; margin: 4px; }}
+QPushButton:checked {{ border-color: {t['accent']}; }}
 QPushButton {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 6px;
     padding: 6px 14px; min-height: 20px; }}
 QPushButton:hover {{ border-color: {t['text2']}; }}

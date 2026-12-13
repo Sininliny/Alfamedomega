@@ -12,19 +12,20 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
                                QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
+                               QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QScrollArea, QSlider, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__, jobs
+from ..amo import default_wav_preset_model
 from ..assimilate.harvest import create_assimilation_job, create_scan_job, host_formats
 from ..assimilate.plans import DENSITIES, estimate
 from ..context import Context
 from ..preference import CATEGORIES, create_batch_job, reset_learning
 from .theme import TOKENS, stylesheet
 from .widgets import Page, PathField, button, card, label
-from .tensor_page import DatasetsPage, EvaluatePage, ImportSoundPage, TrainPage, WavToPresetPage
+from .tensor_page import DatasetsPage, EvaluatePage, ImportSoundPage, TrainPage, WavToPresetPage, default_repository
 
 STATUS_TEXT = {jobs.QUEUED: "Queued", jobs.RUNNING: "Running", jobs.SUCCEEDED: "Done",
                jobs.FAILED: "Failed", jobs.CANCELLED: "Cancelled", jobs.INTERRUPTED: "Interrupted"}
@@ -628,6 +629,7 @@ class SettingsPage(Page):
         form.setLabelAlignment(Qt.AlignRight)
         form.setHorizontalSpacing(16)
         self.repo = PathField(folder=True, placeholder="the Alfamedomega source folder")
+        self.model = PathField(filter="PyTorch model (*.pt)")
         self.python = PathField(placeholder="Python with PyTorch")
         self.runs = PathField(folder=True)
         self.learner = QLineEdit()
@@ -641,6 +643,7 @@ class SettingsPage(Page):
         form.addRow("", label("Training and preference learning run from the Alfamedomega source. "
                               "Set this once; the learner and a .venv inside it are found "
                               "automatically.", "muted", wrap=True))
+        form.addRow("WAV to Preset model", self.model)
         form.addRow("Training Python", self.python)
         form.addRow("Training runs", self.runs)
         form.addRow("Preference learner", self.learner)
@@ -658,6 +661,8 @@ class SettingsPage(Page):
     def refresh(self):
         s = self.ctx.settings
         self.repo.setText(s.repo_dir)
+        self.model.setText(s.extra.get("wav_preset_model", ""))
+        self.model.edit.setPlaceholderText(str(default_wav_preset_model(default_repository(self.win))))
         self.python.setText(s.training_python)
         self.python.edit.setPlaceholderText(self.ctx.python)
         self.runs.setText(s.runs_dir)
@@ -675,6 +680,9 @@ class SettingsPage(Page):
         s.runs_dir = self.runs.text()
         s.preference_learner = self.learner.text().strip()
         s.render_host, s.plugin_folders = self.render_host.text(), self.plugin_folders.text().strip()
+        model = self.model.text()
+        default = str(default_wav_preset_model(default_repository(self.win)))
+        s.extra["wav_preset_model"] = "" if model == default else model
         self.ctx.save_settings()
         self.win.statusBar().showMessage("Settings saved", 4000)
         self.win.refresh_all()
@@ -687,88 +695,71 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctx = ctx
         self.setWindowTitle("AMO Centre")
-        self.resize(1180, 800)
+        self.resize(960, 720)
         self.amo_recent, self.amo_finished = {}, set()
         central = QWidget()
-        h = QHBoxLayout(central)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(0)
-        self.nav = QListWidget()
-        self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(200)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.stack = QStackedWidget()
         self.import_page, self.datasets_page = ImportSoundPage(self), DatasetsPage(self)
         self.train_page, self.evaluate_page = TrainPage(self), EvaluatePage(self)
         self.wav_preset_page = WavToPresetPage(self)
         self.jobs_page, self.settings_page = JobsPage(self), SettingsPage(self)
         self.preference_page, self.plugins_page = PreferencePage(self), PluginsPage(self)
-        sections = [("Audio Tensor Space", [("WAV to Preset", self.wav_preset_page), ("Import sound", self.import_page), ("Datasets", self.datasets_page),
-                                            ("Train", self.train_page), ("Evaluate", self.evaluate_page)]),
-                    ("", [("Jobs", self.jobs_page), ("Settings", self.settings_page)]),
-                    ("Library", [("Preferences", self.preference_page),
-                                ("Plugin assimilation", self.plugins_page)])]
-        self.pages, self._rows = [], {}
-        for heading, entries in sections:
-            if heading:
-                head = QListWidgetItem(heading.upper())
-                head.setFlags(Qt.NoItemFlags)
-                head.setForeground(QColor(TOKENS["text2"]))
-                font = head.font()
-                font.setPointSizeF(font.pointSizeF() * 0.8)
-                font.setBold(True)
-                head.setFont(font)
-                self.nav.addItem(head)
-            else:
-                spacer = QListWidgetItem("")
-                spacer.setFlags(Qt.NoItemFlags)
-                self.nav.addItem(spacer)
-            for name, page in entries:
-                item = QListWidgetItem(name)
-                item.setData(Qt.UserRole, len(self.pages))
-                self._rows[page] = self.nav.count()
-                self.nav.addItem(item)
-                self.pages.append(page)
-                self.stack.addWidget(page)
-        self.nav.currentRowChanged.connect(self.show_row)
-        brand = QWidget()
-        brand.setStyleSheet(f"background:{TOKENS['panel']}")
-        bl = QVBoxLayout(brand)
-        bl.setContentsMargins(0, 0, 0, 0)
-        bl.setSpacing(0)
-        title = label("  Alfamedomega", "h2")
-        title.setContentsMargins(12, 18, 0, 0)
-        bl.addWidget(title)
-        sub = label("   AMO Centre", "muted")
-        sub.setContentsMargins(12, 0, 0, 8)
-        bl.addWidget(sub)
-        bl.addWidget(self.nav, 1)
-        brand.setFixedWidth(200)
-        h.addWidget(brand)
-        h.addWidget(self.stack, 1)
+        header = QFrame()
+        header.setObjectName("header")
+        row = QHBoxLayout(header)
+        row.setContentsMargins(28, 12, 28, 12)
+        row.addWidget(label("AMO Centre", "h2"))
+        self.home_btn = button("Back to WAV to Preset", lambda: self.show_page(self.wav_preset_page))
+        row.addWidget(self.home_btn)
+        row.addStretch(1)
+        self.folder_btn = button("Open preset folder", self.wav_preset_page.open_folder)
+        row.addWidget(self.folder_btn)
+        self.debug_btn = QPushButton("Debug")
+        self.debug_menu = QMenu(self.debug_btn)
+        self.debug_btn.setMenu(self.debug_menu)
+        row.addWidget(self.debug_btn)
+        layout.addWidget(header)
+        layout.addWidget(self.stack, 1)
         self.setCentralWidget(central)
         self.job_status = QLabel("")
         self.statusBar().addPermanentWidget(self.job_status)
-        self.show_page(self.wav_preset_page)
-        for i, page in enumerate(self.pages[:9]):
-            act = QAction(self)
+
+        # Keep the existing Ctrl+1..9 shortcuts, including the direct route home.
+        entries = [("WAV to Preset", self.wav_preset_page), ("Import sound", self.import_page),
+                   ("Datasets", self.datasets_page), ("Train", self.train_page),
+                   ("Evaluate", self.evaluate_page), ("Jobs", self.jobs_page),
+                   ("Settings", self.settings_page), ("Preferences", self.preference_page),
+                   ("Plugin assimilation", self.plugins_page)]
+        self.pages = [page for _, page in entries]
+        self.debug_details = self.debug_menu.addAction("Show sound details")
+        self.debug_details.setCheckable(True)
+        self.debug_details.toggled.connect(self.wav_preset_page.set_details)
+        for i, (name, page) in enumerate(entries):
+            self.stack.addWidget(page)
+            act = QAction(name, self)
             act.setShortcut(QKeySequence(f"Ctrl+{i + 1}"))
             act.triggered.connect(lambda _=False, page=page: self.show_page(page))
             self.addAction(act)
+            if page is not self.wav_preset_page:
+                if page in (self.import_page, self.jobs_page, self.preference_page):
+                    self.debug_menu.addSeparator()
+                self.debug_menu.addAction(act)
+        self.show_page(self.wav_preset_page)
         self._last_state = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.timer.start(1000)
 
-    def show_row(self, row):
-        item = self.nav.item(row)
-        index = item.data(Qt.UserRole) if item else None
-        if index is None:
-            return
-        self.stack.setCurrentIndex(index)
-        self.pages[index].refresh()
-
     def show_page(self, page):
-        self.nav.setCurrentRow(self._rows[page])
+        home = page is self.wav_preset_page
+        self.home_btn.setVisible(not home)
+        self.folder_btn.setVisible(home)
+        self.stack.setCurrentWidget(page)
+        self.job_status.setVisible(not home)
+        page.refresh()
 
     def refresh_all(self):
         for p in self.pages:
@@ -789,7 +780,7 @@ class MainWindow(QMainWindow):
                                     + (f"  (+{len(live) - 1} queued)" if len(live) > 1 else ""))
             self.job_status.setStyleSheet(f"color:{TOKENS['mod']}")
         else:
-            self.job_status.setText("No jobs running")
+            self.job_status.clear()
             self.job_status.setStyleSheet("")
         state = tuple((j["id"], j["status"], tuple(j.get("progress") or ())) for j in live)
         if state != self._last_state or live:

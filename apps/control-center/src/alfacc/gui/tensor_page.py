@@ -4,14 +4,16 @@ All work runs as durable jobs in a separate process (see ..amo). Results chain f
 `win.amo_recent`: a built dataset fills the manifest fields, a trained WAV model fills Evaluate and
 Import sound. Fields the user already filled are never overwritten.
 """
+import json
 from pathlib import Path
+import sys
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QTemporaryDir, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
-                               QHBoxLayout, QPlainTextEdit, QProgressBar, QVBoxLayout)
+                               QHBoxLayout, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from ..amo import create_tensor_job
+from ..amo import create_tensor_job, default_wav_preset_model, preset_library
 from ..jobs import FINISHED
 from .widgets import Page, PathField, button, card, label
 
@@ -41,16 +43,22 @@ def default_repository(win) -> str:
 class JobPanel:
     """Status, progress and log tail of the latest job a page started."""
 
-    def __init__(self, page: "AmoPage"):
+    def __init__(self, page: "AmoPage", compact=False):
         self.page = page
+        self.compact = compact
         self.frame, lay = card()
         top = QHBoxLayout()
         self.status = label("No job started from this page yet.", "muted", wrap=True)
         top.addWidget(self.status, 1)
         self.cancel_btn = button("Cancel", self.cancel, tip="Stop cooperatively; training saves a checkpoint")
         self.cancel_btn.setEnabled(False)
+        self.cancel_btn.setVisible(not compact)
         top.addWidget(self.cancel_btn)
-        top.addWidget(button("Show in Jobs", self.show_in_jobs))
+        if compact:
+            self.frame.hide()
+            self.cancel_btn.setToolTip("Stop this conversion")
+        else:
+            top.addWidget(button("Show in Jobs", self.show_in_jobs))
         lay.addLayout(top)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
@@ -72,10 +80,12 @@ class JobPanel:
         self._last_log = ""
         self.log.clear()
         self.progress.show()
-        self.log.show()
+        self.log.setVisible(not self.compact)
         self.refresh()
 
     def message(self, text: str, warn: bool = True):
+        self.frame.show()
+        self.status.setTextFormat(Qt.PlainText)
         self.status.setObjectName("warn" if warn else "muted")
         self.status.setText(text)
         self.status.style().unpolish(self.status)
@@ -88,12 +98,15 @@ class JobPanel:
         job = jobs.get(self.job_id)
         if not job:
             return
+        state = job["status"]
+        if self.compact:
+            self._refresh_conversion(job)
+            return
         text = jobs.read_log(self.job_id, tail=1000)
         if text != self._last_log:
             self.log.setPlainText(text)
             self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
             self._last_log = text
-        state = job["status"]
         self.message(f"{job['title']}: {STATUS.get(state, state)}" + (f". {job['error']}" if job.get("error") else ""),
                      warn=state in ("failed", "interrupted"))
         self.cancel_btn.setEnabled(state not in FINISHED)
@@ -110,10 +123,26 @@ class JobPanel:
             self.page.win.amo_finished.add(job["id"])
             self.page.finished(job)
 
+    def _refresh_conversion(self, job):
+        state = job["status"]
+        done = state in FINISHED
+        self.cancel_btn.setVisible(not done)
+        self.cancel_btn.setEnabled(not done)
+        self.progress.setVisible(not done)
+        self.progress.setRange(0, 0)
+        if done and job["id"] in self.page.win.amo_finished:
+            return
+        self.page.job_updated(job)
+        if done:
+            self.page.win.amo_finished.add(job["id"])
+            if state == "succeeded":
+                self.page.finished(job)
+
     def cancel(self):
         if self.job_id:
             self.page.ctx.jobs.cancel(self.job_id)
-            self.message("Stopping. Training saves its last complete step to the checkpoint.", warn=False)
+            self.message("Stopping…" if self.compact else
+                         "Stopping. Training saves its last complete step to the checkpoint.", warn=False)
 
     def show_in_jobs(self):
         self.page.win.jobs_changed(self.job_id)
@@ -156,8 +185,8 @@ class AmoPage(Page):
             row.addWidget(b)
         lay.addLayout(row)
 
-    def finish(self):
-        self.panel = JobPanel(self)
+    def finish(self, compact=False):
+        self.panel = JobPanel(self, compact)
         self.lay.addWidget(self.panel.frame)
         self.lay.addStretch(1)
 
@@ -200,6 +229,9 @@ class AmoPage(Page):
         return True
 
     def finished(self, job: dict):
+        pass
+
+    def job_updated(self, job: dict):
         pass
 
 
@@ -258,14 +290,14 @@ class DropArea(QFrame):
         self.on_files = on_files
         self.setObjectName("dropArea")
         self.setAcceptDrops(True)
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(154)
         self.setStyleSheet("#dropArea { border: 2px dashed palette(mid); border-radius: 10px; }"
                            "#dropArea[hover=\"true\"] { border-color: palette(highlight); }")
         lay = QVBoxLayout(self)
         lay.addStretch(1)
-        text = label("Drop WAV samples here\nOne-shots work best: one note, about 1 to 2 seconds", "muted", wrap=True)
-        text.setAlignment(Qt.AlignCenter)
-        lay.addWidget(text)
+        self.setCursor(Qt.PointingHandCursor)
+        lay.addWidget(label("Drop WAV files here", "h2"), 0, Qt.AlignCenter)
+        lay.addWidget(button("Choose files…", self.choose_files, "primary"), 0, Qt.AlignCenter)
         lay.addStretch(1)
 
     @staticmethod
@@ -294,73 +326,226 @@ class DropArea(QFrame):
             self.on_files(files)
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.choose_files()
+
+    def choose_files(self):
         files, _ = QFileDialog.getOpenFileNames(self, "Choose WAV samples", "", "Audio (*.wav)")
         if files:
             self.on_files(files)
+
+
+def note_name(midi):
+    pitch = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")[midi % 12]
+    return f"{pitch}{midi // 12 - 1} (MIDI {midi})"
 
 
 class WavToPresetPage(AmoPage):
     """Drop samples, get presets: the bundled structure encoder guesses each sample's construction."""
 
     def __init__(self, win):
-        super().__init__(win, "WAV to Preset",
-                         "Drop one-shot samples. The built-in model guesses which of the synthesizer's structures "
-                         "and settings make the closest sound, and saves each one as a preset. Open the plugin's "
-                         "sound library to play them (category WAV import).")
+        super().__init__(win, "WAV to Preset", "Use a clean recording of one note, about 1–2 seconds long.")
         frame, lay = card()
+        lay.setSpacing(12)
         self.drop = DropArea(self.convert)
         lay.addWidget(self.drop)
-        form = QFormLayout()
+        row = QHBoxLayout()
+        self.compare = QCheckBox("Compare before saving")
+        self.compare.setToolTip("Try up to three sounds from one WAV. Leave off to save a batch directly.")
+        row.addWidget(self.compare)
+        row.addStretch(1)
+        self.options = QWidget()
+        self.options.hide()
+        self.options_btn = QPushButton("Options")
+        self.options_btn.toggled.connect(self.options.setVisible)
+        self.options_btn.setCheckable(True)
+        row.addWidget(self.options_btn)
+        lay.addLayout(row)
+        form = QFormLayout(self.options)
+        form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(16)
-        self.model = PathField(filter="PyTorch model (*.pt)", placeholder="built-in structure encoder")
-        self.model.edit.editingFinished.connect(self.remember_model)
-        form.addRow("Model", self.model)
-        self.folder = PathField(folder=True, placeholder="the plugin's sound library")
-        form.addRow("Save presets to", self.folder)
+        self.folder = PathField(folder=True, placeholder="The plugin's sound library")
         self.note = QComboBox()
         self.note.addItem("Detect automatically", "auto")
-        for midi in range(36, 73):
-            name = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][midi % 12] + str(midi // 12 - 1)
-            self.note.addItem(f"{name} (MIDI {midi})", str(midi))
+        for midi in range(24, 97):
+            self.note.addItem(note_name(midi), str(midi))
         form.addRow("Sample pitch", self.note)
-        self.preview = QCheckBox("Also save a preview WAV of each result")
+        form.addRow("Save presets to", self.folder)
+        self.preview = QCheckBox("Save a preview WAV")
         form.addRow("", self.preview)
-        lay.addLayout(form)
-        self.actions(lay, button("Open preset folder", self.open_folder))
+        lay.addWidget(self.options)
         self.lay.addWidget(frame)
-        self.finish()
+        self.session = None
+        self.saving = None
+        self.results = None
+        self.save_buttons = []
+        self.details = None
+        self.finish(compact=True)
 
     def fill(self):
-        from ..amo import default_wav_preset_model, preset_library
-        if not self.model.text():
-            saved = self.ctx.settings.extra.get("wav_preset_model", "")
-            self.model.setText(saved or str(default_wav_preset_model(default_repository(self.win))))
         if not self.folder.text():
             self.folder.setText(str(preset_library()))
 
-    def remember_model(self):
-        from ..amo import default_wav_preset_model
-        value = self.model.text()
-        default = str(default_wav_preset_model(default_repository(self.win)))
-        self.ctx.settings.extra["wav_preset_model"] = "" if value == default else value
-        self.ctx.save_settings()
+    def model_path(self):
+        saved = self.ctx.settings.extra.get("wav_preset_model")
+        return Path(saved).expanduser() if saved else default_wav_preset_model(default_repository(self.win))
 
     def open_folder(self):
-        folder = Path(self.folder.text() or ".").expanduser()
+        self.fill()
+        folder = Path(self.folder.text()).expanduser()
         folder.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
+    def busy(self):
+        job = self.ctx.jobs.get(self.job_id) if self.job_id else None
+        if job and job["status"] not in FINISHED:
+            self.panel.message("Wait for the current conversion to finish or cancel it first.")
+            return True
+        return False
+
     def convert(self, files):
+        if self.session is not None and self.busy():
+            return
         self.fill()
-        model = Path(self.model.text()).expanduser()
+        model = self.model_path()
         if not model.is_file():
-            self.panel.message(f"Model not found: {model}. Choose the model file above.")
+            self.panel.message("Model not found. Choose a model in Debug → Settings.")
+            return
+        if self.compare.isChecked() and len(files) != 1:
+            self.panel.message("Drop one file to compare, or clear Compare for batch conversion.")
+            return
+        self.discard()
+        if self.compare.isChecked():
+            self.session = QTemporaryDir()
+            if not self.session.isValid():
+                self.panel.message(self.session.errorString())
+                return
+            self.audition = Path(self.session.path()) / "sounds"
+            self.run_task("wav-compare", [str(model.resolve()), *files, "--out", str(self.audition),
+                                          "--note", self.note.currentData()])
             return
         args = [str(model.resolve()), *files, "--out", str(Path(self.folder.text()).expanduser().resolve()),
                 "--note", self.note.currentData()]
         if self.preview.isChecked():
             args.append("--preview")
         self.run_task("wav-to-preset", args)
+
+    def finished(self, job):
+        if job["params"].get("action") != "wav-compare":
+            return
+        try:
+            report = json.loads((self.audition / "choices.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            self.panel.message(f"Cannot open previews: {error}")
+            return
+        self.results, lay = card()
+        pitch = note_name(report["note"]).split()[0]
+        heading = label(f"{report['source']}   ·   {pitch}", "h2", wrap=True)
+        heading.setTextFormat(Qt.PlainText)
+        lay.addWidget(heading)
+        if any("no clear pitch" in warning for warning in report["warnings"]):
+            lay.addWidget(label("Pitch unclear. Set the sample pitch under Options and try again.", "warn", wrap=True))
+        elif report["warnings"]:
+            lay.addWidget(label("Some sounds may be less accurate. See Debug → Show sound details.", "warn", wrap=True))
+        self.details = label("", "muted", wrap=True)
+        self.details.setTextFormat(Qt.PlainText)
+        lines = [note_name(report["note"]), *report["warnings"]]
+        for number, item in enumerate(report["options"], 1):
+            row = QHBoxLayout()
+            lines.append(f"{number}   {item['family']}   {item['warning']}")
+            row.addWidget(label(f"Sound {number}", "h2"))
+            if item["warning"]:
+                row.addWidget(label("Check pitch", "warn"))
+            row.addStretch(1)
+            row.addWidget(button("Note", lambda checked=False, i=number: self.play(f"{i}.wav")))
+            row.addWidget(button("Phrase", lambda checked=False, i=number: self.play(f"{i}-phrase.wav")))
+            save = button("Save preset", lambda checked=False, i=number: self.save_choice(i), "primary")
+            self.save_buttons.append(save)
+            row.addWidget(save)
+            lay.addLayout(row)
+        self.details.setText("\n".join(lines))
+        lay.addWidget(self.details)
+        self.set_details(self.win.debug_details.isChecked())
+        stop = button("Stop", self.stop)
+        stop.setVisible(sys.platform == "win32")
+        self.discard_button = button("Discard previews", self.discard)
+        self.actions(lay, button("Reference", lambda: self.play("reference.wav")), stop, self.discard_button)
+        self.feedback = label("", "muted", wrap=True)
+        self.feedback.setTextFormat(Qt.PlainText)
+        self.feedback.hide()
+        lay.addWidget(self.feedback)
+        self.lay.insertWidget(self.lay.indexOf(self.panel.frame), self.results)
+
+    def set_details(self, visible):
+        if self.details is not None:
+            self.details.setVisible(visible)
+
+    def job_updated(self, job):
+        action = job["params"]["action"]
+        done = job["status"] in FINISHED
+        if not done:
+            message = {"wav-compare": "Preparing sounds…", "wav-save": f"Saving sound {self.saving}…",
+                       "wav-to-preset": "Making presets…"}[action]
+            self.panel.message("Waiting…" if job["status"] == "queued" else message, warn=False)
+        elif job["status"] == "succeeded":
+            if action == "wav-to-preset":
+                self.panel.message("Saved. Refresh the plugin library to play your presets.", warn=False)
+            else:
+                self.panel.frame.hide()
+        elif job["status"] in ("failed", "interrupted"):
+            self.panel.message("Could not finish. Check the WAV and save folder. See Debug → Jobs for details.")
+        else:
+            self.panel.message("Cancelled.", warn=False)
+        if self.results is None or action != "wav-save":
+            return
+        for control in [*self.save_buttons, self.discard_button]:
+            control.setEnabled(done)
+        if job["status"] == "succeeded" and job["artifacts"]:
+            message = f"Saved {Path(job['artifacts'][0]).name}. Refresh the plugin library to play it."
+        else:
+            self.feedback.hide()
+            return
+        self.feedback.setText(message)
+        self.feedback.show()
+
+    def play(self, name):
+        path = self.audition / name
+        if sys.platform == "win32":
+            import winsound
+            try:
+                winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                return
+            except RuntimeError:
+                pass
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self.panel.message(f"Could not play {path.name}. Check the system WAV player.")
+
+    def stop(self):
+        if sys.platform == "win32":
+            import winsound
+            winsound.PlaySound(None, 0)
+
+    def discard(self):
+        if self.session is not None and self.busy():
+            return
+        if self.results is not None:
+            self.stop()
+            self.results.hide()
+            self.results.deleteLater()
+            self.results = None
+            self.details = None
+            self.save_buttons.clear()
+        self.session = None
+
+    def save_choice(self, number):
+        if self.busy():
+            return
+        self.fill()
+        self.saving = number
+        args = [str(self.audition / f"{number}.json"), "--out", str(Path(self.folder.text()).expanduser().resolve())]
+        if self.preview.isChecked():
+            args.append("--preview")
+        self.run_task("wav-save", args)
 
 
 class DatasetsPage(AmoPage):

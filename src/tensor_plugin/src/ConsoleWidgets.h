@@ -482,6 +482,7 @@ public:
         fast.fill(floorDb);
         slow.fill(floorDb);
     }
+    bool detailed = false;
     // Analyse the latest output; called at the editor's timer rate.
     void tick()
     {
@@ -522,9 +523,9 @@ public:
     {
         const auto& t = look.theme();
         alfa::ui::visuals::panel(g, t, getLocalBounds(), "Sound",
-                                 "output spectrum, and where its recent change is heading", t.accent);
+                                 detailed ? "output spectrum and recent change" : "", t.accent);
         auto inner = getLocalBounds().reduced(10).withTrimmedTop(26);
-        const auto listWidth = inner.getWidth() > 520 ? 168 : 0;
+        const auto listWidth = detailed && inner.getWidth() > 520 ? 168 : 0;
         auto list = inner.removeFromRight(listWidth);
         if (listWidth)
             inner.removeFromRight(8);
@@ -570,10 +571,10 @@ public:
             now.push_back({x(hz), y(fast[k])});
             next.push_back({x(hz), y(juce::jlimit(floorDb, 0.0f, fast[k] + (fast[k] - slow[k])))});
         }
-        alfa::ui::visuals::deltaCurves(g, t, now, sounding ? next : std::vector<juce::Point<float>>{},
-                                       plot.getBottom());
+        alfa::ui::visuals::deltaCurves(
+            g, t, now, detailed && sounding ? next : std::vector<juce::Point<float>>{}, plot.getBottom());
         // The Tilt knob's measure on the spectrum: the weighted line fitted through 50 Hz - 10 kHz.
-        if (const auto fit = tiltLine(); fit && sounding)
+        if (const auto fit = tiltLine(); detailed && fit && sounding)
         {
             const auto [slope, at1k] = *fit;
             const auto levelAt = [&](float hz) { return at1k + slope * std::log2(hz / 1000.0f); };

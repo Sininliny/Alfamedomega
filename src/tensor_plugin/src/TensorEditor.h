@@ -50,8 +50,24 @@ private:
     LayerStateView layerState_;
     juce::Label brand_, version_, status_, telemetry_, paramHeader_, routeHeader_, levelHeader_,
         matrixSelection_;
-    // Views by index: 0 Play, 1 Instances (view.structure), 2 Tensor, 3 Settings, 4 Controls.
-    std::array<juce::TextButton, 5> tabs_;
+    // Keep saved view IDs 0..4 stable. Engine and analysis are editor-only diagnostics.
+    enum View
+    {
+        playView = 0,
+        instancesView,
+        tensorView,
+        settingsView,
+        controlsView,
+        engineView,
+        analysisView
+    };
+    bool isDebug() const { return view_ != playView && view_ != settingsView; }
+    bool hasScope() const { return view_ == playView || view_ == analysisView; }
+    void updateControlVisibility();
+    void updateShapeVisibility();
+    juce::TextButton playTab_{"Play"}, settingsTab_{"Settings"};
+    juce::ComboBox debug_;
+    std::array<bool, 8> waveMask_{};
     std::array<juce::TextButton, 3> modes_;
     juce::TextButton library_{"Sound library"}, savePreset_{"Save as"}, openPreset_{"Open"}, panic_{"Panic"};
     juce::TextButton previousSound_{"<"}, nextSound_{">"}, newRoute_{"New relationship"};
@@ -168,6 +184,7 @@ private:
     void showStatus(const juce::String&, bool error = false);
     juce::String parameterLabel(size_t) const;
     juce::String parameterName(size_t) const;
+    juce::String macroName(size_t layer, size_t index) const;
     juce::String controlName(size_t layer, size_t index) const;
     juce::String controlLabel(size_t layer, size_t index) const;
     void renameControl(size_t layer, size_t index, const juce::String& name);

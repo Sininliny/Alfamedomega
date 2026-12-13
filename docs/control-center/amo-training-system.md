@@ -1,41 +1,39 @@
 # AMO Centre training system
 
-The Audio Tensor Space page runs offline AMO work through the shared Jobs queue.
-Each run has durable progress, logs, output paths and a private training checkpoint.
-The Python selected in Settings runs the learner; the Centre process does not import
-PyTorch or execute DSP training inside an audio callback. Training starts only when
-the user starts a job. Opening the Centre or inspecting a manifest starts no optimizer.
+For everyday sample conversion, start on [WAV to Preset](../../apps/control-center/README.md#compare-a-single-wav).
+It uses the bundled corpus encoder. **Debug → Import sound** is a separate workflow
+that takes a WAV recognition model, a tensor template and parameter bounds.
+
+Open **Debug** for datasets, training, evaluation and job history. Centre runs these
+jobs in a separate Python process. Training starts only when you request it. Progress,
+logs and output paths are kept in **Debug → Jobs**.
 
 ## Model roles and artifacts
 
 | Role | Centre action | Published artifact |
 |---|---|---|
-| WAV recognition | Train WAV model / `train` | `amo-dual-tensor-v1` weights-only PyTorch package |
-| Runtime tensor compiler | Train runtime compiler / `train-runtime` | `amo.runtime.gru/1` native weights, clocks, bounds and golden vectors |
+| WAV recognition | Train → WAV recognition / `train` | `amo-dual-tensor-v1` weights-only PyTorch package |
+| Runtime tensor compiler | Train → Runtime compiler / `train-runtime` | `amo.runtime.gru/1` native weights, clocks, bounds and golden vectors |
 
-These models have separate data, architecture and memory allowances. Published
-inference artifacts retain compact training summaries and data digests; complete
-optimizer history remains in the private checkpoint, avoiding growing inference files. Local learned
-state does not automatically become the host's eight preference faders:
-the caller owns that encoding. AMO jobs do not install legacy method-vector/ONNX
-models. The legacy pages retain their historical workflows. A single Centre instance
-serializes queued jobs; independent Centre/CLI processes do not share a process lock.
+Each model has its own data, architecture and memory budget. Exported models
+include training summaries and data digests. Private checkpoints store optimizer
+history. Each Centre instance serializes its jobs. Independent Centre and CLI
+processes do not share a process lock.
 
 ## Prepare and inspect data
 
-`training/amo/examples/controlled-dataset-plan.json` is an executable, small
-controlled-render example. Its two sine primitives, widths, losses, capacities and
-synthetic observations are test choices, not product tiers or pretrained knowledge.
+The small example plan in `training/amo/examples/controlled-dataset-plan.json` uses
+two sine primitives. To try it, select a repository and a Python with PyTorch and
+NumPy in **Debug → Settings**.
 
-Choose a Python containing PyTorch and NumPy in Settings, then:
-
-1. Select the repository, the dataset plan in the manifest field and a **new folder**
-   in the output field. Use **Build dataset**.
-2. Select the generated `manifest.json`, choose **WAV learning** as the preflight
-   category and use **Check manifest**.
-3. Select an output model path and use **Train WAV model**.
-4. Select that model, the generated manifest and an output report path, then use
-   **Evaluate reconstruction**. Inspect Jobs for the measured results.
+1. In **Debug → Datasets**, select the plan under **Dataset plan** and a new output
+   folder. Click **Build dataset**.
+2. Select the generated `manifest.json`, set **Model role** to **WAV recognition**
+   and click **Check manifest**.
+3. In **Debug → Train**, choose **WAV recognition**, check the manifest and output
+   path and click **Start training**.
+4. In **Debug → Evaluate**, select the model, manifest and report path. Click
+   **Evaluate** and inspect the results in **Debug → Jobs**.
 
 The producer copies original canonical tensors, applies explicitly bounded unlocked
 perturbations and renders declared six-stream performances (plus an optional `wave_feature` stream) through native DSP. Each input may

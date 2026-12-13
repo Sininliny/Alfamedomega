@@ -53,6 +53,14 @@ public:
         addAndMakeVisible(reset);
 
     }
+    void showFeatures(const std::array<bool, 8>& mask, bool debug)
+    {
+        detailed = debug;
+        for (size_t i = 0; i < knobs.size(); ++i)
+            knobs[i]->setVisible(debug || mask[i]);
+        resized();
+        repaint();
+    }
     // Short editors drop the direction words (the tooltips keep them) so the row needs less height.
     void setCompact(bool shouldBeCompact)
     {
@@ -93,12 +101,16 @@ public:
         const auto& t = look.theme();
         juce::String shapeNote = wavesActive ? "eight measured features, 0 is the loaded sound"
                                              : "this sound has no wave feature mapping yet; the knobs are kept but do nothing";
-        if (wavesActive && liveTilt)
+        if (!detailed)
+            shapeNote.clear();
+        else if (wavesActive && liveTilt)
             shapeNote << ", tilt now " << juce::String(*liveTilt, 1) << " dB/oct";
         titled(g, waveArea, "Shape", shapeNote, reset.getX(), wavesActive);
         g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(9.5f));
         for (size_t i = 0; i < knobs.size() && !compact; ++i)
         {
+            if (!knobs[i]->isVisible())
+                continue;
             // Direction words at the ends of the arc, and the live slope under Tilt.
             const auto cell = knobs[i]->getBounds();
             auto words = juce::Rectangle<int>(cell.getX(), cell.getBottom(), cell.getWidth(), 12);
@@ -117,9 +129,16 @@ public:
         auto title = inner.removeFromTop(22);
         reset.setBounds(title.removeFromRight(56).reduced(0, 1));
         inner.removeFromBottom(compact ? 0 : 12);
-        const auto cell = inner.getWidth() / 8;
+        int count = 0;
+        for (const auto& knob : knobs)
+            count += knob->isVisible() ? 1 : 0;
+        if (count == 0)
+            return;
+        const auto cell = juce::jmin(180, inner.getWidth() / count);
+        inner.removeFromLeft((inner.getWidth() - count * cell) / 2);
         for (auto& knob : knobs)
-            knob->setBounds(inner.removeFromLeft(cell).reduced(2, 0));
+            if (knob->isVisible())
+                knob->setBounds(inner.removeFromLeft(cell).reduced(2, 0));
     }
 
 private:
@@ -128,7 +147,7 @@ private:
     std::array<std::unique_ptr<ParameterKnob>, 8> knobs;
     juce::TextButton reset{"Reset"};
     juce::Rectangle<int> waveArea;
-    bool wavesActive = true, compact = false;
+    bool wavesActive = true, compact = false, detailed = false;
     std::optional<float> liveTilt;
     // A raised panel with its title at the left and a quiet note filling the row up to `right`.
     void titled(juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title, const juce::String& note,

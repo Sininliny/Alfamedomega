@@ -23,8 +23,8 @@ import argparse
 import json
 import os
 from pathlib import Path
+import struct
 import sys
-import wave
 
 import numpy as np
 
@@ -92,21 +92,56 @@ class Encoder:
 # ------------------------------------------------------------------------ audio
 
 
+def _wav_chunks(stream):
+    """Read RIFF chunks including DAW metadata and WAVE_FORMAT_EXTENSIBLE on Python 3.10+."""
+    header = stream.read(12)
+    if header[:4] != b"RIFF" or header[8:] != b"WAVE":
+        raise ValueError("Expected a RIFF WAV file")
+    end = 8 + int.from_bytes(header[4:8], "little")
+    if end > os.fstat(stream.fileno()).st_size:
+        raise ValueError("Truncated WAV")
+    fmt = None
+    while stream.tell() + 8 <= end:
+        kind, size = struct.unpack("<4sI", stream.read(8))
+        start = stream.tell()
+        if start + size > end:
+            raise ValueError("Truncated WAV chunk")
+        if kind == b"fmt ":
+            fmt = stream.read(min(size, 40))
+        elif kind == b"data":
+            if not fmt or len(fmt) < 16:
+                raise ValueError("Missing or short WAV format chunk")
+            tag, channels, rate, _, align, bits = struct.unpack_from("<HHIIHH", fmt)
+            if tag == 0xfffe:
+                if (len(fmt) < 40 or int.from_bytes(fmt[16:18], "little") < 22
+                        or fmt[28:] != bytes.fromhex("00001000800000aa00389b71")):
+                    raise ValueError("Invalid extensible WAV format")
+                tag = int.from_bytes(fmt[24:28], "little")
+            if not ((tag == 1 and bits in (16, 24, 32)) or (tag == 3 and bits == 32)):
+                raise ValueError("Export as 16/24/32-bit PCM or 32-bit float WAV")
+            if not channels or not rate or align != channels * (bits // 8) or not size or size % align:
+                raise ValueError("Empty or invalid WAV frames")
+            return tag, channels, rate, bits // 8, stream.read(size)
+        stream.seek(start + size + size % 2)
+    raise ValueError("Missing WAV data")
+
+
 def read_wav(path):
-    """PCM 16/24/32-bit WAV as float64 [frames, 2] and its sample rate."""
-    with wave.open(str(path), "rb") as w:
-        channels, width, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-        data = w.readframes(frames)
-    if width == 2:
+    """Return stereo float64, retaining float headroom until analysis level matching."""
+    with open(path, "rb") as stream:
+        tag, channels, rate, width, data = _wav_chunks(stream)
+    if tag == 3:
+        audio = np.frombuffer(data, "<f4").astype(np.float64)
+        if not np.isfinite(audio).all():
+            raise ValueError("Non-finite samples in float WAV")
+    elif width == 2:
         audio = np.frombuffer(data, "<i2").astype(np.float64) / 32768
     elif width == 3:
         raw = np.frombuffer(data, np.uint8).reshape(-1, 3).astype(np.int32)
         codes = raw[:, 0] | (raw[:, 1] << 8) | (raw[:, 2] << 16)
         audio = np.where(codes >= 1 << 23, codes - (1 << 24), codes).astype(np.float64) / 8388608
-    elif width == 4:
-        audio = np.frombuffer(data, "<i4").astype(np.float64) / 2147483648
     else:
-        raise SystemExit(f"{path}: only 16/24/32-bit PCM WAV is supported (export it as PCM WAV)")
+        audio = np.frombuffer(data, "<i4").astype(np.float64) / 2147483648
     audio = audio.reshape(-1, channels)
     audio = np.repeat(audio, 2, axis=1) if channels == 1 else audio[:, :2]
     return audio, rate
@@ -251,6 +286,12 @@ def guess_wav(encoder, path, note_arg="auto", velocity=0.7, exclude=(), normaliz
     register before the encoder hears it, and the guessed construction is mapped back to
     the original register (PITCH-NORMALIZATION.md).
     """
+    analysis = analyse_wav(encoder, path, note_arg, velocity, normalize)
+    return decode_wav(encoder, analysis, exclude)
+
+
+def analyse_wav(encoder, path, note_arg="auto", velocity=0.7, normalize="nearest"):
+    """One read, pitch estimate and feature pass shared by candidate families."""
     raw, rate = read_wav(path)
     threshold = 0.01 * np.abs(raw).max()
     loud = np.flatnonzero(np.abs(raw).max(1) > threshold)
@@ -299,12 +340,21 @@ def guess_wav(encoder, path, note_arg="auto", velocity=0.7, exclude=(), normaliz
         if rms <= 1e-9:
             return audio
         return audio * min(np.exp(encoder.typical_log_rms) / rms, 0.9 / float(np.abs(audio).max()))
-    x, conditions, _ = model_input(level(analysis), analysis_perf)
-    _, _, decoded = model_input(level(original), perf)
-    guessed, values, probabilities = encoder.guess(x, conditions, exclude=exclude)
-    construction = resynth.assemble(guessed, values)
+    x, conditions, decoded = model_input(level(analysis), analysis_perf)
+    if shift:  # Keep the reference at its original pitch without extracting features twice.
+        decoded, _ = prepare.write_wav(None, level(original), SAMPLE_RATE)
     normalization = {"mode": str(normalize), "detected_note": None if pitch is None else round(float(pitch), 2),
                      "shift_semitones": round(float(shift), 3), "analysis_note": analysis_perf["midi_note"]}
+    return x, conditions, decoded, shift, {"input": str(path), "assumed_performance": perf,
+                                           "pitch_normalization": normalization, "warnings": warnings}
+
+
+def decode_wav(encoder, analysis, exclude=()):
+    x, conditions, decoded, shift, source = analysis
+    perf = source["assumed_performance"]
+    normalization = dict(source["pitch_normalization"])
+    guessed, values, probabilities = encoder.guess(x, conditions, exclude=exclude)
+    construction = resynth.assemble(guessed, values)
     if shift:
         # Plugin hosts run at 44.1 kHz or more; keep Hz coordinates under that Nyquist margin.
         construction, mapped = pitchnorm.scale_construction(construction, 2.0 ** (-shift / 12), max_hz=0.45 * 44100)
@@ -314,8 +364,8 @@ def guess_wav(encoder, path, note_arg="auto", velocity=0.7, exclude=(), normaliz
         # The preview runs at 24 kHz; a mapped-back cutoff may sit above its Nyquist.
         preview, _ = pitchnorm.scale_construction(construction, 1.0, max_hz=0.45 * SAMPLE_RATE)
         rendered = resynth.render(preview, perf)
-    info = {"input": str(path), **describe(encoder, guessed, probabilities, decoded, rendered),
-            "assumed_performance": perf, "pitch_normalization": normalization, "warnings": warnings}
+    info = {**source, **describe(encoder, guessed, probabilities, decoded, rendered),
+            "pitch_normalization": normalization, "warnings": list(source["warnings"])}
     return {"construction": construction, "original": decoded, "resynth": rendered, "info": info}
 
 
