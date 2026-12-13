@@ -135,3 +135,66 @@ def test_wav_to_preset_defaults_to_bundled_model_and_queues_a_job(qapp, ctx, tmp
     assert argv[5] == str(model.resolve()) and argv[6] == str(tmp_path / "a.wav")
     assert argv[argv.index("--out") + 1] == str((tmp_path / "presets").resolve())
     win.close()
+
+
+def test_compare_and_save_stages_only_the_selection(qapp, ctx, tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from alfacc.gui.app import MainWindow
+    from alfacc.jobs import SUCCEEDED
+
+    win = MainWindow(ctx)
+    win.show()
+    page = win.wav_preset_page
+    page.fill()
+    page.compare.setChecked(True)
+    model = tmp_path / "model.pt"
+    model.write_bytes(b"x")
+    page.model.setText(str(model))
+    page.folder.setText(str(tmp_path / "saved"))
+    page.note.setCurrentIndex(page.note.findData("24"))
+    page.preview.setChecked(True)
+    monkeypatch.setattr(ctx.jobs, "enqueue", lambda job_id: None)
+    page.convert(["a.wav", "b.wav"])
+    assert page.job_id is None and "one file" in page.panel.status.text()
+    page.convert(["example.wav"])
+    job = ctx.jobs.get(page.job_id)
+    args = job["steps"][0]["argv"]
+    assert args[4] == "wav-compare" and args[-1] == "24"
+    folder = Path(args[args.index("--out") + 1])
+    assert folder != tmp_path / "saved"
+    page.convert(["second.wav"])
+    assert page.job_id == job["id"]
+    folder.mkdir()
+    report = {"source": "example.wav", "note": 24, "warnings": [],
+              "options": [{"family": "sine_fm", "warning": "Check pitch."},
+                          {"family": "saw_lowpass", "warning": ""}]}
+    (folder / "choices.json").write_text(json.dumps(report), encoding="utf-8")
+    job["status"] = SUCCEEDED
+    ctx.jobs._save(job)
+    page.refresh()
+    qapp.processEvents()
+    assert page.results.isVisible()
+    played = []
+    monkeypatch.setattr(page, "play", played.append)
+    buttons = page.results.findChildren(QtWidgets.QPushButton)
+    for name in ("Reference", "Note", "Phrase"):
+        [b for b in buttons if b.text() == name][-1].click()
+    assert played == ["reference.wav", "2.wav", "2-phrase.wav"]
+    [b for b in buttons if b.text() == "Save preset"][1].click()
+    save = ctx.jobs.get(page.job_id)
+    assert save["steps"][0]["argv"][4:] == ["wav-save", str(folder / "2.json"), "--out",
+                                            str((tmp_path / "saved").resolve()), "--preview"]
+    assert not page.discard_button.isEnabled() and not any(b.isEnabled() for b in page.save_buttons)
+    assert "sound 2" in page.feedback.text()
+    page.discard()
+    assert folder.exists()
+    save["status"] = SUCCEEDED
+    save["artifacts"] = [str(tmp_path / "saved" / "example.amo.json")]
+    ctx.jobs._save(save)
+    page.refresh()
+    assert page.discard_button.isEnabled() and all(b.isEnabled() for b in page.save_buttons)
+    assert "example.amo.json" in page.feedback.text()
+    page.discard()
+    assert not folder.exists() and page.results is None
+    win.close()

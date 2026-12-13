@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 
 from training.amo.corpus import prepare, resynth, resynth_wav  # noqa: E402
 from training.amo.native import NativeRuntime  # noqa: E402
+from training.amo.session import atomic_json  # noqa: E402
 
 VOICE_STRIDE = 10  # plugin voice_indexed row: freq, velocity, gate, ..., channel, note
 SUM_KEYS = ("active_primitives", "state_elements", "parameter_elements", "routing_elements",
@@ -130,7 +131,7 @@ def make_preset(mono, name, voices=8, gain=0.5, source=None, guess=None):
     return doc
 
 
-def playable(preset, rate=48000.0):
+def playable(preset, rate=48000.0, *, check_sound=False):
     """The plugin runs every voice row, including idle ones (frequency 0): all must render."""
     voices = preset["performance"]["voice_capacity"]
     frames = int(rate * 0.25)
@@ -140,9 +141,14 @@ def playable(preset, rate=48000.0):
         played[:, v * VOICE_STRIDE:v * VOICE_STRIDE + 3] = (hz, 0.8, 1.0)
     try:
         with NativeRuntime(preset, rate, prepare.LIB) as runtime:
-            runtime.render(midi=idle)
-            runtime.render(midi=played)
-        return True
+            quiet = runtime.render(midi=idle)
+            sound = runtime.render(midi=played)
+            if not check_sound:  # Mixed instruments may have long delays or always-on audio.
+                return True
+            quiet = prepare.audible(preset, quiet)
+            sound = prepare.audible(preset, sound)
+            return bool(np.isfinite(quiet).all() and np.isfinite(sound).all()
+                        and np.max(np.abs(quiet)) < 1e-6 and np.max(np.abs(sound)) > 1e-7)
     except ValueError:
         return False
 
@@ -178,10 +184,49 @@ def add_controls(preset, mono, family, workers=4):
 def unique_path(folder, stem):
     path = folder / f"{stem}.amo.json"
     n = 2
-    while path.exists():
+    while path.exists() or path.with_suffix("").with_suffix(".preview.wav").exists():
         path = folder / f"{stem} {n}.amo.json"
         n += 1
     return path
+
+
+def candidates(encoder, path, note="auto", normalize="nearest", voices=8):
+    """Yield distinct playable families in encoder order. Stop decoding when the caller has enough."""
+    analysis = resynth_wav.analyse_wav(encoder, path, note, normalize=normalize)
+    # The waveguide's fixed ring cannot hold low notes at 48 kHz or idle voices.
+    excluded = [prepare.NAMES.index("impulse_waveguide")]
+    skipped = []
+    for _ in range(6):
+        guess = resynth_wav.decode_wav(encoder, analysis, exclude=excluded)
+        info = guess["info"]
+        family = info["guessed_family"]
+        excluded.append(prepare.NAMES.index(family))
+        try:
+            preset = make_preset(guess["construction"], path.stem, voices, source=path.name, guess=family)
+            if not playable(preset, check_sound=True):
+                raise ValueError("failed the playback check")
+        except ValueError as error:
+            skipped.append(f"Skipped {family}: {error}")
+            continue
+        info["warnings"].extend(skipped)
+        yield guess, preset
+    if len(skipped) == 6:
+        raise ValueError("No playable construction. " + " / ".join(skipped))
+
+
+def publish(out, mono, preset, info, *, workers):
+    """Only the chosen construction incurs the cost of measuring the controls."""
+    if workers is not None:
+        try:
+            measured = copy.deepcopy(preset)
+            add_controls(measured, mono, info["guessed_family"], workers)
+            preset = measured
+        except ValueError as error:
+            info["warnings"].append(f"controls not measured: {error}")
+    target = unique_path(out, Path(info["input"]).stem)
+    preset["preset"]["name"] = target.name[:-len(".amo.json")]
+    atomic_json(target, preset)
+    return target
 
 
 def main(argv=None):
@@ -210,28 +255,9 @@ def main(argv=None):
     report = []
     for path in args.inputs:
         try:
-            # The waveguide's fixed ring cannot hold low notes at 48 kHz or idle (0 Hz) voices.
-            excluded = [prepare.NAMES.index("impulse_waveguide")]
-            while True:  # a family that cannot play idle voices or low notes is skipped for the next best
-                guess = resynth_wav.guess_wav(encoder, path, args.note, exclude=excluded,
-                                               normalize=args.pitch_normalize)
-                target = unique_path(out, path.stem)
-                preset = make_preset(guess["construction"], target.name[:-len(".amo.json")], args.voices,
-                                     source=path.name,
-                                     guess=guess["info"]["guessed_family"])
-                if playable(preset):
-                    break
-                excluded.append(prepare.NAMES.index(guess["info"]["guessed_family"]))
-                guess["info"]["warnings"].append(
-                    f"{guess['info']['guessed_family']} cannot play every note in the plugin; used the next best family")
-                if len(excluded) >= 5:
-                    raise ValueError("no playable construction among the best guesses")
-            if not args.no_controls:
-                try:
-                    add_controls(preset, guess["construction"], guess["info"]["guessed_family"], args.control_workers)
-                except ValueError as error:  # a preset without controls is still a preset
-                    guess["info"]["warnings"].append(f"controls not measured: {error}")
-            target.write_text(json.dumps(preset, indent=1), encoding="utf-8")
+            guess, preset = next(candidates(encoder, path, args.note, args.pitch_normalize, args.voices))
+            target = publish(out, guess["construction"], preset, guess["info"],
+                             workers=None if args.no_controls else args.control_workers)
             if args.preview and guess["resynth"] is not None:
                 peak = float(np.abs(guess["resynth"]).max())
                 if peak > 1e-6:

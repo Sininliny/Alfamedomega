@@ -13,6 +13,9 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    if len(sys.argv) > 1 and sys.argv[1] in ("wav-compare", "wav-save"):
+        from .corpus.audition import main as audition
+        return audition(sys.argv[1], sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "wav-to-preset":
         # Structure-encoder WAV to Preset (AMO Centre page of the same name).
         from .corpus.wav_to_preset import main as wav_to_preset

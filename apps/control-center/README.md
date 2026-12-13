@@ -35,6 +35,31 @@ export ALFA_CC_HOME=/tmp/alfa/home
 | **Plugin assimilation** (Library) | Find installed VST3 (and AU on macOS) instruments, open the ones you pick in a separate render host, find each preset's playable range, render it at Fast, Normal, Detailed or Unreasonable density and analyse the notes into a local timbre knowledge base. AAX can't be loaded outside Pro Tools; the page points to the VST3 or AU twin. [plugin-assimilation.md](../../docs/control-center/plugin-assimilation.md). |
 | **Jobs** | One queue for all of the above, with progress, a live log and cancel. History survives restarts. |
 
+## Compare a single WAV
+
+On WAV to Preset, enable **Compare up to three sounds before saving**, then drop one
+16/24/32-bit PCM or 32-bit floating-point WAV. Leave it off for direct batch conversion.
+Use **Sample pitch** to override automatic detection before dropping the file.
+
+- **Reference** plays the analysed excerpt (up to 2.4 s at 24 kHz).
+- **Note** and **Phrase** play the 48 kHz eight-voice construction. Each phrase uses
+  the same intervals and velocities, ending with a minor chord. Previews use RMS
+  matching with peak headroom. The stored instrument keeps its original gain.
+- The order follows the encoder. A pitch difference above half a semitone or an
+  uncertain estimate prompts a listening check. Inharmonic sounds can trigger it.
+- **Save preset** measures the selected construction's controls and adds it to the
+  chosen folder. **Discard previews** removes the temporary files. Saved presets stay.
+  Windows uses system WAV playback with a Stop button. Other systems open the WAV player.
+
+The same two steps are available from the repository root with the training Python
+and native tensor library. Choose a new preview folder. Pick any generated numbered
+JSON file in that folder, without needing to analyse the source again.
+
+```bash
+python -m training.amo wav-compare models/corpus-encoder/run3/model.pt note.wav --out audition
+python -m training.amo wav-save audition/1.json --out presets --preview
+```
+
 ## CLI examples
 
 ```bash

@@ -19,7 +19,7 @@ def create_tensor_job(manager, repository, action, arguments, *, python=None,
     """Queue independent AMO work with durable history and cooperative cancellation."""
     from .jobs import cmd_step, FINISHED
     if action not in (*TRAINING_CATEGORIES, "preflight", "infer", "import-wav", "build-dataset", "evaluate-wav",
-                      "wav-to-preset"):
+                      "wav-to-preset", "wav-compare", "wav-save"):
         raise ValueError("Unsupported AMO task")
     repository = Path(repository).resolve()
     if not (repository / "training/amo/__main__.py").is_file():
@@ -29,14 +29,16 @@ def create_tensor_job(manager, repository, action, arguments, *, python=None,
             raise ValueError("Training requires a manifest and output package")
         arguments = [str(Path(value).expanduser().resolve()) for value in arguments]
     argv = [python or sys.executable, "-u", "-m", "training.amo", action, *map(str, arguments)]
-    params = {"repository": str(repository), "category": TRAINING_CATEGORIES.get(action), "resume": resume}
+    params = {"repository": str(repository), "category": TRAINING_CATEGORIES.get(action), "resume": resume,
+              "action": action}
     title = {"train": "Train WAV model", "train-runtime": "Train runtime compiler",
              "preflight": "Check training manifest", "build-dataset": "Build labelled dataset",
              "evaluate-wav": "Evaluate native reconstruction", "infer": "Inspect WAV prediction",
              "import-wav": "Import editable WAV preset",
-             "wav-to-preset": "WAV to Preset"}[action]
+             "wav-to-preset": "WAV to Preset", "wav-compare": "Compare sounds",
+             "wav-save": "Save selected sound"}[action]
     env = {"PYTHONUTF8": "1"}
-    if action == "wav-to-preset" and (library := bundled_tensor_library(repository)):
+    if action in ("wav-to-preset", "wav-compare", "wav-save") and (library := bundled_tensor_library(repository)):
         env["AMO_TENSOR_LIBRARY"] = str(library)
     step = cmd_step(argv, cwd=repository, label=title, env=env)
     if action in TRAINING_CATEGORIES:
