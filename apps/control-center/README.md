@@ -1,8 +1,12 @@
 # AMO Centre
 
-The Alfamedomega control center (window title **AMO Centre**). A standalone app for the work that isn't playing music: training model sizes, installing and
-moving model weights, running Adaptive Preference Learning in batch over your sample
-libraries, and learning the timbres of the instrument plugins you already own. The plugin (VST3/AAX) stays focused on performance and reads what this app installs.
+AMO Centre opens on **WAV to Preset**. Drop a WAV to make a playable instrument.
+Click **Open preset folder** to find saved sounds. **Options** contains sample pitch,
+the save folder and the preview WAV switch.
+
+**Debug** holds job logs, settings, model selection, training, evaluation, the older
+template import and library tools. **Back to WAV to Preset** or Ctrl+1 returns to the
+same audition. Ctrl+2 through Ctrl+9 still open the corresponding technical pages.
 
 Why Python and Qt rather than JUCE: [CC-0001](../../docs/control-center/0001-app-stack.md).
 
@@ -16,7 +20,7 @@ alfa-cc --help              # the same actions from a terminal
 python -m pytest            # tests (no PyTorch needed)
 ```
 
-In the packaged app, set **Settings > Repository folder** to your Alfamedomega checkout once.
+For development with a different checkout, set **Debug → Settings → Repository folder**.
 Training, the preference learner and a `.venv` with PyTorch inside it are found from there
 (`alfa-cc settings --set repo_dir=~/src/Alfamedomega`). Run from source, nothing needs setting.
 
@@ -30,22 +34,23 @@ export ALFA_CC_HOME=/tmp/alfa/home
 
 | Area | Actions |
 |---|---|
-| **Audio Tensor Space** | Build controlled native datasets; preflight manifests; train separate WAV/runtime/preference/importance models; cancel/resume; measure native reconstruction; import editable tensor presets. [Training system guide](../../docs/control-center/amo-training-system.md). |
-| **Preference learning** (Library; frozen) | Choose sample and preset folders, index them into weak text labels from file and folder names, and run the preference learner over them. Forget everything with one button. [preference-batch.md](../../docs/control-center/preference-batch.md). |
-| **Plugin assimilation** (Library) | Find installed VST3 (and AU on macOS) instruments, open the ones you pick in a separate render host, find each preset's playable range, render it at Fast, Normal, Detailed or Unreasonable density and analyse the notes into a local timbre knowledge base. AAX can't be loaded outside Pro Tools; the page points to the VST3 or AU twin. [plugin-assimilation.md](../../docs/control-center/plugin-assimilation.md). |
-| **Jobs** | One queue for all of the above, with progress, a live log and cancel. History survives restarts. |
+| **Debug → Datasets, Train, Evaluate, Import sound** | Build controlled native datasets; preflight manifests; train separate WAV/runtime/preference/importance models; cancel/resume; measure native reconstruction; import editable tensor presets. [Training system guide](../../docs/control-center/amo-training-system.md). |
+| **Debug → Preferences** (frozen) | Choose sample and preset folders, index them into weak text labels from file and folder names, and run the preference learner over them. Forget everything with one button. [preference-batch.md](../../docs/control-center/preference-batch.md). |
+| **Debug → Plugin assimilation** | Find installed VST3 (and AU on macOS) instruments, open the ones you pick in a separate render host, find each preset's playable range, render it at Fast, Normal, Detailed or Unreasonable density and analyse the notes into a local timbre knowledge base. AAX can't be loaded outside Pro Tools; the page points to the VST3 or AU twin. [plugin-assimilation.md](../../docs/control-center/plugin-assimilation.md). |
+| **Debug → Jobs** | One queue for all of the above, with progress, a live log and cancel. History survives restarts. |
 
 ## Compare a single WAV
 
-On WAV to Preset, enable **Compare up to three sounds before saving**, then drop one
+On WAV to Preset, enable **Compare before saving**, then drop one
 16/24/32-bit PCM or 32-bit floating-point WAV. Leave it off for direct batch conversion.
-Use **Sample pitch** to override automatic detection before dropping the file.
+Use **Options → Sample pitch** to override automatic detection before dropping the file.
 
 - **Reference** plays the analysed excerpt (up to 2.4 s at 24 kHz).
 - **Note** and **Phrase** play the 48 kHz eight-voice construction. Each phrase uses
   the same intervals and velocities, ending with a minor chord. Previews use RMS
   matching with peak headroom. The stored instrument keeps its original gain.
-- The order follows the encoder. A pitch difference above half a semitone or an
+- Up to three sounds appear in encoder order. **Debug → Show sound details** reveals
+  the synthesis families, MIDI note and detailed warnings. A pitch difference above half a semitone or an
   uncertain estimate prompts a listening check. Inharmonic sounds can trigger it.
 - **Save preset** measures the selected construction's controls and adds it to the
   chosen folder. **Discard previews** removes the temporary files. Saved presets stay.

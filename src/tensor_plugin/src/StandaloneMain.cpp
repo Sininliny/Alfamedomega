@@ -154,7 +154,9 @@ private:
                         "Idle UI changes executable sound");
                 require(processor->samples.load() > interactionSamples_,
                         "Audio device callback is not advancing");
-                button("view.structure");
+                auto* debug = dynamic_cast<juce::ComboBox*>(editor->findChildWithID("view.debug"));
+                require(debug != nullptr, "Debug menu unavailable");
+                debug->setSelectedId(1, juce::sendNotificationSync);
                 for (auto* child : editor->getChildren())
                     if (auto* list = dynamic_cast<juce::ListBox*>(child))
                         list->selectRow(1);
@@ -210,22 +212,20 @@ private:
                 require(processor->activeNotes.load() == 0, "Panic did not release notes");
                 require(processor->programRevision.load() == interactionRevision_ + 2,
                         "Panic did not publish exactly one prepared reset");
-                juce::ComboBox* selector = nullptr;
-                for (auto* child : editor->getChildren())
-                    if (auto* control = dynamic_cast<juce::ComboBox*>(child);
-                        control && control->getNumItems() == 4 && control->getItemText(0) == "Lite")
-                        selector = control;
-                require(selector != nullptr, "Tier selector unavailable");
-                selector->setSelectedId(3, juce::sendNotificationAsync);
+                auto* debug = dynamic_cast<juce::ComboBox*>(editor->findChildWithID("view.debug"));
+                require(debug && !debug->getSelectedId(), "Settings did not leave Debug");
+                debug->setSelectedId(5, juce::sendNotificationSync);
+                button("view.play");
             }
             else if (interactionStep_ == 7)
             {
-                require(processor->scalarBytes() == 8, "Tier selection did not publish float64 execution");
-                require(processor->programRevision.load() == interactionRevision_ + 3,
-                        "Tier selection repeated compilation");
+                require(static_cast<int>(processor->uiSettings().getProperty("view")) == 0,
+                        "Play did not leave Debug");
+                require(processor->programRevision.load() == interactionRevision_ + 2,
+                        "Inspecting the audio engine changed the sound");
                 require(processor->failures.load() == 0, "Runtime rejected device execution");
                 finishInteraction(true, "idle, instance/library inspection without mutation, explicit load, "
-                                        "keyboard/audio, X controls, panic and Pro tier passed");
+                                        "keyboard/audio, X controls, panic and Debug menu passed");
                 return;
             }
             ++interactionStep_;

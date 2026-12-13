@@ -424,7 +424,10 @@ TEST_CASE("Closing the actual editor destroys nested composition and primitive d
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     REQUIRE(editor != nullptr);
     editor->setVisible(true);
-    click(*editor, "Tensor");
+    auto* debug = dynamic_cast<juce::ComboBox*>(editor->findChildWithID("view.debug"));
+    REQUIRE(debug != nullptr);
+    REQUIRE(debug->isVisible());
+    debug->setSelectedId(2, juce::sendNotificationSync);
     click(*editor, "Expert tools");
     click(*editor, "Compose fragments");
     auto* composition = dialog<alfa::tensorhost::CompositionPanel>();

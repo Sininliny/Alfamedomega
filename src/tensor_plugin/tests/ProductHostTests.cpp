@@ -723,6 +723,11 @@ TEST_CASE("Play view names controls, follows a learned ranking and renames into 
     };
     auto labels = titles();
     REQUIRE(labels.size() == 8);
+    CHECK(labels[0]->getText() == "Macro 6");
+    CHECK(labels[1]->getText() == "Bite");
+    console->snapshotView(4);
+    labels = titles();
+    REQUIRE(labels.size() == 8);
     CHECK(labels[0]->getText() == "1  X[0,5]");
     CHECK(labels[1]->getText() == "2  Bite");
     juce::TextButton* order = nullptr;
@@ -790,7 +795,7 @@ TEST_CASE("Tensor view shows the matrix and capacity first and opens expert tool
     CHECK(source.isNotEmpty());
 }
 
-TEST_CASE("Play shows the eight wave knobs and no preference faders",
+TEST_CASE("Play shows mapped wave knobs and Debug keeps all eight host controls",
           "[tensor-host][product][ui-loop]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -824,6 +829,36 @@ TEST_CASE("Play shows the eight wave knobs and no preference faders",
         auto* console = dynamic_cast<alfa::tensorhost::Editor*>(editor.get());
         REQUIRE(console != nullptr);
         console->snapshotView(0);
+        auto* debug = dynamic_cast<juce::ComboBox*>(console->findChildWithID("view.debug"));
+        REQUIRE(debug != nullptr);
+        CHECK(debug->getTextWhenNothingSelected() == "Debug");
+        const auto revision = processor.programRevision.load();
+        const auto sound = JSON::parse(processor.document().toStdString());
+        const auto& values = sound.at("wave_features").at("matrix").at("values");
+        for (size_t i = 0; i < 8; ++i)
+        {
+            bool mapped = false;
+            for (size_t k = i; k < values.size(); k += 8)
+                mapped = mapped || std::abs(values[k].get<double>()) > 0.0;
+            auto* control = find(*console, "wave.wf" + juce::String(static_cast<int>(i)));
+            REQUIRE(control != nullptr);
+            CHECK(shown(control) == mapped);
+        }
+        auto* capacity = [&]() -> alfa::tensorhost::CapacityView*
+        {
+            for (auto* child : console->getChildren())
+                if (auto* view = dynamic_cast<alfa::tensorhost::CapacityView*>(child))
+                    return view;
+            return nullptr;
+        }();
+        REQUIRE(capacity != nullptr);
+        debug->setSelectedId(5, juce::sendNotificationSync);
+        CHECK(capacity->isVisible());
+        console->snapshotView(3);
+        CHECK_FALSE(capacity->isVisible());
+        CHECK(debug->getSelectedId() == 0);
+        debug->setSelectedId(6, juce::sendNotificationSync);
+        CHECK(processor.programRevision.load() == revision);
         for (int i = 0; i < 8; ++i)
         {
             auto* knob = dynamic_cast<alfa::tensorhost::ParameterKnob*>(
@@ -853,7 +888,8 @@ TEST_CASE("Play shows the eight wave knobs and no preference faders",
     std::unique_ptr<juce::AudioProcessorEditor> reopened(processor.createEditor());
     auto* console = dynamic_cast<alfa::tensorhost::Editor*>(reopened.get());
     console->snapshotView(0);
-    CHECK(shown(find(*console, "wave.wf0")));
+    CHECK(shown(find(*console, "wave.wf1")));
+    CHECK_FALSE(shown(find(*console, "wave.wf0")));
 }
 
 TEST_CASE("Sound space projects a control layer onto its strongest directions and telemetry follows blocks",

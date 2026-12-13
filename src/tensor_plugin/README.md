@@ -23,17 +23,26 @@ fallback. The `user_preference` input stays at zero (the preference faders were
 removed on 2026-12-05). See `training/METHOD.md`, "Wave feature knobs".
 Pagination and host port count do not limit internal tensor dimensions.
 
-Settings selects one uniform execution type: Lite/Standard float32, Pro/Studio
-float64. Raw parameter, matrix, asset and persistent state storage follow that
-type. Native audio and highest host automation retain explicit float32 boundaries.
-See `docs/runtime/precision.md` for measurements and allocation contracts.
+## Editor
 
-Perform provides indexed knobs, explicit XY axes, complete-sound A/B snapshots,
-waveform/spectrum, stereo meters and keyboard. Sound design exposes primitive
-activations, all available instance parameters, control layers and relationships.
-Tensor space provides the full editable contract, including state, clocks, assets,
-audio operands and budgets. Settings retains the old themes, custom theme import,
-accent and knob gestures. UI preferences persist separately from the sound.
+**Play** shows the preset browser, keyboard, spectrum and the controls connected
+to the sound. Unnamed X controls appear as Macro 1, Macro 2 and so on. Double-click
+a name to change it. Shape shows the wave inputs used by the runtime model or the
+nonzero columns of the fallback matrix. All host automation IDs stay fixed.
+
+**Settings** contains appearance, playing preferences and the library folder.
+**Debug** opens the following views.
+
+- **Sound analysis** shows the detailed spectrum, element editors, movement,
+  all eight wave controls and control coordinates.
+- **Controls** shows the full layers, influence, ranking and XY axes.
+- **Instances** opens primitive parameters, activations and relationships.
+- **Tensor** opens the control matrix. **Expert tools** contains JSON, model
+  import, composition and the compiled report.
+- **Audio engine** shows live measurements, capacity and the precision defined
+  by the loaded sound.
+
+Click **Play** to return. UI preferences persist separately from the sound.
 
 ## Audio and performance
 
@@ -96,7 +105,7 @@ allocating, and the block still renders.
 ## Local checks
 
 `--standalone-interaction-test` validates the sustained native window/device loop,
-preset selection, X automation, keyboard audio, pages, Panic and Pro selection.
+preset selection, X automation, keyboard audio, pages, Panic and the Debug menu.
 Set `ALFA_INTERACTION_RESULT` to save its result. This requires a working output
 device. Programmatic choice refreshes suppress selection notifications; they must
 never repeatedly reload presets while idle.

@@ -15,17 +15,22 @@
 - 在宿主（FL Studio、Ableton、Reaper 等）里重新扫描插件，就能找到 Alfamedomega（VST3）。
 
 把采样变成音色：WAV to Preset
-1. 打开 AMO Centre，左边第一项就是 "WAV to Preset"，模型已经内置好了。
-2. 想先试听，勾选 "Compare up to three sounds before saving" 后拖入一个 WAV。
+1. 打开 AMO Centre，首页就是 "WAV to Preset"，模型已经内置好了。
+2. 想先试听，勾选 "Compare before saving" 后拖入一个 WAV。
    默认不勾选，可直接批量转换。支持 16/24/32 位 PCM 和 32 位浮点 WAV。
    也可以点虚线框选择文件。单音的 one-shot 效果最好：
    一个音符、开头干净、没有混响和别的乐器。
-3. 音高默认自动识别；识别不准时，在 "Sample pitch" 里手动选采样的音高。
+3. 音高默认自动识别；识别不准时，在 "Options → Sample pitch" 里手动选采样的音高。
 4. 比较模式下，Reference 播放分析用的原声片段，Note 播放单音，Phrase 播放旋律与和弦。
    音高提示仅供参考。点 "Save preset" 为选中的音色测量控件并保存，或点 "Discard previews"
    清除临时试听文件。试听会调整电平，保存的音色保留原增益。
 5. 转换完成后，打开插件（或独立版）的音色库，点刷新按钮，新音色在 "WAV import" 分类里。
    音色文件保存在 %APPDATA%\Alfamedomega\TensorPresets。
+
+日常操作
+- 在插件的 Play 页选音色、弹琴和调音。Shape 只显示当前音色用到的旋钮。
+- 需要查看声音分析或引擎状态时打开 Debug，点 Play 返回。
+- AMO Centre 的 Debug → Jobs 可查看日志，Debug → Settings 可更换模型。
 
 须知
 - 模型做的是"用我们自己的合成结构，找最接近这个采样的那一个"，不是采样回放。

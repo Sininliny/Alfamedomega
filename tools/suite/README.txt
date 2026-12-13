@@ -19,18 +19,23 @@ After installing
 
 Turn a sample into a sound: WAV to Preset
 1. Open AMO Centre. "WAV to Preset" is the first page; the model is already built in.
-2. To listen before saving, check "Compare up to three sounds before saving" and
+2. To listen before saving, check "Compare before saving" and
    drop one WAV. Leave it off to convert multiple files directly. The dashed box
    also opens a file picker. Use 16/24/32-bit PCM or 32-bit float WAV. Single-note
    one-shots work best: one note, a clean start, no reverb, no other instruments.
 3. The pitch of the sample is detected automatically. If it's wrong, choose the sample's
-   note under "Sample pitch".
+   note under "Options > Sample pitch".
 4. In Compare, listen to Reference (analysed excerpt), Note or Phrase (melody and chord).
    Pitch warnings are estimates. Choose "Save preset" to measure that sound's controls,
    or "Discard previews" to clear the temporary files. Only preview levels are matched.
 5. When it's done, open the plugin's (or the standalone's) sound library and press
    "Refresh library". The new sounds are in the "WAV import" category.
    The preset files are saved in %APPDATA%\Alfamedomega\TensorPresets.
+
+Everyday controls
+- Play shows the Shape knobs connected to the current sound.
+- Use Debug for sound analysis and engine details. Click Play to return.
+- In AMO Centre use Debug > Jobs for logs and Debug > Settings to change the model.
 
 Good to know
 - This is not sample playback. The model looks for the closest sound that our own synth

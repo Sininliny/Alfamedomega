@@ -27,9 +27,15 @@ def test_window_visits_every_page_and_shows_a_job_log(qapp, ctx):
     from alfacc.gui.app import MainWindow
     win = MainWindow(ctx)
     win.show()
-    for i in range(win.nav.count()):
-        win.nav.setCurrentRow(i)
+    actions = [a for a in win.debug_menu.actions() if not a.isSeparator() and not a.isCheckable()]
+    assert len(actions) == len(win.pages) - 1
+    for action, page in zip(actions, win.pages[1:]):
+        action.trigger()
         qapp.processEvents()
+        assert win.stack.currentWidget() is page
+        assert win.home_btn.isVisible()
+        win.home_btn.click()
+        assert win.stack.currentWidget() is win.wav_preset_page
     job = ctx.jobs.create("test", "count", [jobs.cmd_step([sys.executable, "-c",
                                                            "print('progress 4/4', flush=True)"])])
     ctx.jobs.enqueue(job["id"])
@@ -38,7 +44,7 @@ def test_window_visits_every_page_and_shows_a_job_log(qapp, ctx):
         qapp.processEvents()
     win.poll()
     assert ctx.jobs.list()[0]["status"] == "succeeded"
-    win.nav.setCurrentRow(win._rows[win.jobs_page])
+    win.jobs_changed(job["id"])
     win.jobs_page.refresh()
     assert "progress 4/4" in win.jobs_page.log.toPlainText()
     win.close()
@@ -82,17 +88,26 @@ def test_tensor_page_uses_durable_training_jobs(qapp, ctx, tmp_path):
     win.close()
 
 
-def test_amo_centre_puts_tensor_work_first_and_checks_inputs(qapp, ctx):
+def test_amo_centre_starts_with_only_wav_tasks_and_checks_inputs(qapp, ctx):
     from alfacc.gui.app import MainWindow
     win = MainWindow(ctx)
     win.show()
     assert win.windowTitle() == "AMO Centre"
     assert win.stack.currentWidget() is win.wav_preset_page
-    names = [win.nav.item(i).text() for i in range(win.nav.count())]
-    assert names.index("WAV to Preset") < names.index("Import sound") < names.index("Jobs") < names.index("LIBRARY") < names.index("Preferences")
-    # Section headings cannot be selected and do not change the page.
-    win.nav.setCurrentRow(names.index("LIBRARY"))
-    assert win.stack.currentWidget() is win.wav_preset_page
+    page = win.wav_preset_page
+    assert win.folder_btn.isVisible() and win.debug_btn.isVisible()
+    assert not win.home_btn.isVisible()
+    assert not page.panel.frame.isVisible() and not win.settings_page.model.isVisible()
+    assert not page.options.isVisible()
+    page.options_btn.click()
+    assert page.folder.isVisible() and page.note.isVisible() and page.preview.isVisible()
+    page.options_btn.click()
+    assert not page.options.isVisible()
+    win.show_page(win.settings_page)
+    assert win.settings_page.model.isVisible()
+    win.settings_page.model.setText("unsaved.pt")
+    win.home_btn.click()
+    assert page.model_path().name != "unsaved.pt"
     # A task with missing inputs says which ones instead of queuing a job.
     win.show_page(win.evaluate_page)
     win.evaluate_page.evaluate()
@@ -115,17 +130,18 @@ def test_wav_to_preset_defaults_to_bundled_model_and_queues_a_job(qapp, ctx, tmp
     win = MainWindow(ctx)
     page = win.wav_preset_page
     page.fill()
-    assert page.model.text().replace("\\", "/").endswith(DEFAULT_WAV_PRESET_MODEL.as_posix())
+    assert str(page.model_path()).replace("\\", "/").endswith(DEFAULT_WAV_PRESET_MODEL.as_posix())
     assert page.folder.text().replace("\\", "/").endswith("Alfamedomega/TensorPresets")
     # A missing model is reported instead of queuing a job.
-    page.model.setText(str(tmp_path / "missing.pt"))
+    win.settings_page.model.setText(str(tmp_path / "missing.pt"))
+    win.settings_page.save()
     page.convert([str(tmp_path / "a.wav")])
     assert page.job_id is None and "Model not found" in page.panel.status.text()
     # A changed model path is remembered; the default is stored as empty.
     model = tmp_path / "model.pt"
     model.write_bytes(b"x")
-    page.model.setText(str(model))
-    page.remember_model()
+    win.settings_page.model.setText(str(model))
+    win.settings_page.save()
     assert ctx.settings.extra["wav_preset_model"] == str(model)
     page.folder.setText(str(tmp_path / "presets"))
     page.convert([str(tmp_path / "a.wav")])
@@ -150,7 +166,8 @@ def test_compare_and_save_stages_only_the_selection(qapp, ctx, tmp_path, monkeyp
     page.compare.setChecked(True)
     model = tmp_path / "model.pt"
     model.write_bytes(b"x")
-    page.model.setText(str(model))
+    win.settings_page.model.setText(str(model))
+    win.settings_page.save()
     page.folder.setText(str(tmp_path / "saved"))
     page.note.setCurrentIndex(page.note.findData("24"))
     page.preview.setChecked(True)
@@ -174,7 +191,15 @@ def test_compare_and_save_stages_only_the_selection(qapp, ctx, tmp_path, monkeyp
     ctx.jobs._save(job)
     page.refresh()
     qapp.processEvents()
-    assert page.results.isVisible()
+    assert page.results.isVisible() and not page.panel.frame.isVisible()
+    assert not page.log.isVisible() and not page.details.isVisible()
+    win.debug_details.trigger()
+    assert page.details.isVisible() and "sine_fm" in page.details.text()
+    win.debug_details.trigger()
+    assert not page.details.isVisible()
+    win.show_page(win.jobs_page)
+    win.home_btn.click()
+    assert page.results.isVisible() and folder.exists()
     played = []
     monkeypatch.setattr(page, "play", played.append)
     buttons = page.results.findChildren(QtWidgets.QPushButton)
@@ -186,7 +211,11 @@ def test_compare_and_save_stages_only_the_selection(qapp, ctx, tmp_path, monkeyp
     assert save["steps"][0]["argv"][4:] == ["wav-save", str(folder / "2.json"), "--out",
                                             str((tmp_path / "saved").resolve()), "--preview"]
     assert not page.discard_button.isEnabled() and not any(b.isEnabled() for b in page.save_buttons)
-    assert "sound 2" in page.feedback.text()
+    assert page.panel.cancel_btn.isVisible() and not page.log.isVisible()
+    save["status"] = "running"
+    ctx.jobs._save(save)
+    page.refresh()
+    assert "sound 2" in page.panel.status.text()
     page.discard()
     assert folder.exists()
     save["status"] = SUCCEEDED
@@ -194,7 +223,32 @@ def test_compare_and_save_stages_only_the_selection(qapp, ctx, tmp_path, monkeyp
     ctx.jobs._save(save)
     page.refresh()
     assert page.discard_button.isEnabled() and all(b.isEnabled() for b in page.save_buttons)
-    assert "example.amo.json" in page.feedback.text()
+    assert "example.amo.json" in page.feedback.text() and not page.panel.frame.isVisible()
     page.discard()
     assert not folder.exists() and page.results is None
+    win.close()
+
+
+def test_conversion_failure_keeps_details_in_debug(qapp, ctx, tmp_path, monkeypatch):
+    from alfacc.gui.app import MainWindow
+    from alfacc.jobs import FAILED
+
+    win = MainWindow(ctx)
+    win.show()
+    page = win.wav_preset_page
+    model = tmp_path / "model.pt"
+    model.write_bytes(b"x")
+    ctx.settings.extra["wav_preset_model"] = str(model)
+    monkeypatch.setattr(ctx.jobs, "enqueue", lambda job_id: None)
+    page.convert(["broken.wav"])
+    job = ctx.jobs.get(page.job_id)
+    job["status"] = FAILED
+    job["error"] = "Internal stack trace"
+    ctx.jobs._save(job)
+    page.refresh()
+    assert page.panel.status.isVisible()
+    assert "Debug" in page.panel.status.text() and job["error"] not in page.panel.status.text()
+    assert not page.log.isVisible() and not page.panel.cancel_btn.isVisible()
+    next(action for action in win.debug_menu.actions() if action.text() == "Jobs").trigger()
+    assert win.jobs_page.log.isVisible() and job["error"] in win.jobs_page.detail.text()
     win.close()

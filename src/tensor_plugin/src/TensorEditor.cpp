@@ -115,7 +115,7 @@ Editor::Editor(Processor& p)
     setResizable(true, true);
     setResizeLimits(1040, 700, 1920, 1200);
     const auto saved = p.uiSettings();
-    view_ = juce::jlimit(0, 4, static_cast<int>(saved.getProperty("view", 0)));
+    view_ = juce::jlimit(0, int(analysisView), static_cast<int>(saved.getProperty("view", 0)));
     expertOpen_ = static_cast<bool>(saved.getProperty("expert_tools", false));
     setSize(static_cast<int>(saved.getProperty("width", 1280)),
             static_cast<int>(saved.getProperty("height", 800)));
@@ -133,31 +133,32 @@ Editor::Editor(Processor& p)
     // Buttons inside a recessed group the editor draws read as segments; tabs as underlined text.
     for (auto* c : std::initializer_list<juce::Button*>{&previousSound_, &nextSound_, &library_, &a_, &b_})
         c->getProperties().set(alfa::ui::AlfaLookAndFeel::lookProperty, "segment");
-    // Play is the calm surface; Controls, Instances and Tensor open the same sound deeper, level by level.
-    // Settings sits apart at the right. Indices stay stable for saved state and snapshots.
-    const std::array<juce::String, 5> views{"Play", "Instances", "Tensor", "Settings", "Controls"};
-    const std::array<juce::String, 5> viewIds{"view.play", "view.structure", "view.tensor", "view.settings",
-                                              "view.controls"};
-    const std::array<juce::String, 5> viewTips{
-        "Play the sound: every level drawn live, the first controls, XY and output",
-        "Instances by primitive family, their parameters with live modulation, and their relationships",
-        "Control matrices as heat maps, capacity, raw tensors and the compiled report",
-        "Interface, library and the loaded sound's resources; never changes the sound",
-        "Every X control layer: knobs, what the focused control reaches, and every layer's live values"};
-    for (size_t i = 0; i < tabs_.size(); ++i)
+    addAndMakeVisible(playTab_);
+    addAndMakeVisible(settingsTab_);
+    addAndMakeVisible(debug_);
+    playTab_.setComponentID("view.play");
+    playTab_.getProperties().set(alfa::ui::AlfaLookAndFeel::lookProperty, "tab");
+    settingsTab_.setComponentID("view.settings");
+    playTab_.onClick = [this]
     {
-        addAndMakeVisible(tabs_[i]);
-        tabs_[i].setButtonText(views[i]);
-        tabs_[i].setComponentID(viewIds[i]);
-        tabs_[i].setTooltip(viewTips[i]);
-        tabs_[i].setClickingTogglesState(true);
-        if (i != 3)
-            tabs_[i].getProperties().set(alfa::ui::AlfaLookAndFeel::lookProperty, "tab");
-        tabs_[i].onClick = [this, i]
-        {
-            chooseView(static_cast<int>(i));
-        };
-    }
+        chooseView(playView);
+    };
+    settingsTab_.onClick = [this]
+    {
+        chooseView(settingsView);
+    };
+    debug_.setComponentID("view.debug");
+    debug_.setName("Debug");
+    debug_.setTextWhenNothingSelected("Debug");
+    debug_.addItem("Sound analysis", analysisView);
+    debug_.addItem("Controls", controlsView);
+    debug_.addItem("Instances", instancesView);
+    debug_.addItem("Tensor", tensorView);
+    debug_.addItem("Audio engine", engineView);
+    debug_.onChange = [this]
+    {
+        chooseView(debug_.getSelectedId());
+    };
     // Input mode changes which native inputs execute, so it stays visible on every view.
     const std::array<juce::String, 3> modeNames{"Instrument", "FX", "Hybrid"};
     const std::array<juce::String, 3> modeTips{"MIDI input only", "Audio input only",
@@ -683,6 +684,7 @@ Editor::Editor(Processor& p)
     refreshLibrary();
     refreshSound();
     captureSnapshot(0);
+    showStatus({});
     chooseView(view_);
     startTimerHz(30);
 }
@@ -715,7 +717,14 @@ void Editor::paint(juce::Graphics& g)
     for (const auto& group : {modesArea_, snapshotArea_, presetArea_})
         if (!group.isEmpty())
             visuals::recessed(g, t, group.toFloat(), 8);
-    if (view_ == 0)
+    if (view_ == playView)
+    {
+        if (space_.isVisible())
+            visuals::panel(g, t, spaceArea_, "Sound space", "Drag to explore", t.accent);
+        if (!highArea_.isEmpty())
+            visuals::panel(g, t, highArea_, "Macros", {}, t.accent);
+    }
+    if (view_ == analysisView)
     {
         const auto& projection = space_.projection();
         const auto layerCount = sound_.value("control_layers", nlohmann::json::array()).size();
@@ -732,20 +741,20 @@ void Editor::paint(juce::Graphics& g)
         visuals::panel(g, t, spaceArea_, "Sound space", shares, t.accent);
         visuals::panel(g, t, highArea_, "Controls", {}, t.accent);
     }
-    if (view_ == 4)
+    if (view_ == controlsView)
     {
         surface(g, t, highArea_, "Controls", "layer " + juce::String(highLayer_) + ", squares show what each control moves");
         surface(g, t, influenceArea_, "Influence", "what the focused control reaches; drag to change");
         surface(g, t, layerStateArea_, "Layer state", "every layer, live; click a bar");
         surface(g, t, xyArea_, "XY", "two explicit axes");
     }
-    if (view_ == 1)
+    if (view_ == instancesView)
     {
         surface(g, t, primitiveArea_, "Instances", "voices together");
         surface(g, t, parameterArea_, "Parameters");
         surface(g, t, routingArea_, "Relationships", "routing / modulation");
     }
-    if (view_ == 2)
+    if (view_ == tensorView)
     {
         surface(g, t, layerArea_, "Control matrix", "columns drive rows");
         if (expertOpen_)
@@ -757,13 +766,14 @@ void Editor::paint(juce::Graphics& g)
             surface(g, t, reachArea_, "Reach", "how strongly each control drives the next layer");
         }
     }
-    if (view_ == 3)
+    if (view_ == settingsView || view_ == engineView)
         paintSettings(g);
-    paintFlow(g, flowArea_);
+    if (isDebug())
+        paintFlow(g, flowArea_);
 }
 void Editor::paintOverChildren(juce::Graphics& g)
 {
-    if (view_ == 0 || view_ == 4)
+    if (view_ == analysisView || view_ == controlsView)
         paintFingerprints(g);
 }
 void Editor::paintFingerprints(juce::Graphics& g)
@@ -827,47 +837,60 @@ void Editor::paintSettings(juce::Graphics& g)
         g.setColour(t.text2);
         g.drawText(text, area, juce::Justification::bottomLeft, true);
     }
-    // Palette: the theme's colours as swatches, so a theme can be judged before it is exported.
+    if (view_ == settingsView)
     {
-        const std::array<std::pair<const char*, juce::Colour>, 8> swatches{
-            {{"Background", t.bg}, {"Panel", t.panel}, {"Line", t.line}, {"Text", t.text},
-             {"Secondary", t.text2}, {"Accent", t.accent}, {"Modulation", t.mod}, {"Warning", t.warn}}};
-        const auto pitch = juce::jlimit(30.0f, 90.0f, static_cast<float>(paletteArea_.getHeight() + 8) / 4.0f);
-        const auto width = (static_cast<float>(paletteArea_.getWidth()) - 10.0f) / 2.0f;
-        for (size_t i = 0; i < swatches.size(); ++i)
+        // Palette: the theme's colours as swatches, so a theme can be judged before it is exported.
         {
-            const auto cell = juce::Rectangle<float>(static_cast<float>(paletteArea_.getX()) + static_cast<float>(i % 2) * (width + 10.0f),
-                                                     static_cast<float>(paletteArea_.getY()) + static_cast<float>(i / 2) * pitch,
-                                                     width, pitch - 8.0f);
-            if (cell.getBottom() > static_cast<float>(paletteArea_.getBottom()))
-                break;
-            alfa::ui::visuals::recessed(g, t, cell, 6);
-            const auto chip = cell.reduced(5).withWidth(cell.getHeight() - 10);
-            g.setColour(swatches[i].second);
-            g.fillRoundedRectangle(chip, 4);
-            g.setColour(t.line);
-            g.drawRoundedRectangle(chip, 4, 1);
-            auto text = cell.withTrimmedLeft(chip.getRight() - cell.getX() + 8).reduced(0, 3);
-            g.setColour(t.text);
-            g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11.5f, true));
-            g.drawText(swatches[i].first, text.removeFromTop(text.getHeight() / 2), juce::Justification::bottomLeft, true);
-            g.setColour(t.text2);
-            g.setFont(alfa::ui::AlfaLookAndFeel::monoFont(10));
-            g.drawText("#" + swatches[i].second.toDisplayString(false), text, juce::Justification::topLeft, true);
+            const std::array<std::pair<const char*, juce::Colour>, 8> swatches{{{"Background", t.bg},
+                                                                                {"Panel", t.panel},
+                                                                                {"Line", t.line},
+                                                                                {"Text", t.text},
+                                                                                {"Secondary", t.text2},
+                                                                                {"Accent", t.accent},
+                                                                                {"Modulation", t.mod},
+                                                                                {"Warning", t.warn}}};
+            const auto pitch =
+                juce::jlimit(30.0f, 90.0f, static_cast<float>(paletteArea_.getHeight() + 8) / 4.0f);
+            const auto width = (static_cast<float>(paletteArea_.getWidth()) - 10.0f) / 2.0f;
+            for (size_t i = 0; i < swatches.size(); ++i)
+            {
+                const auto cell = juce::Rectangle<float>(
+                    static_cast<float>(paletteArea_.getX()) + static_cast<float>(i % 2) * (width + 10.0f),
+                    static_cast<float>(paletteArea_.getY()) + static_cast<float>(i / 2) * pitch, width,
+                    pitch - 8.0f);
+                if (cell.getBottom() > static_cast<float>(paletteArea_.getBottom()))
+                    break;
+                alfa::ui::visuals::recessed(g, t, cell, 6);
+                const auto chip = cell.reduced(5).withWidth(cell.getHeight() - 10);
+                g.setColour(swatches[i].second);
+                g.fillRoundedRectangle(chip, 4);
+                g.setColour(t.line);
+                g.drawRoundedRectangle(chip, 4, 1);
+                auto text = cell.withTrimmedLeft(chip.getRight() - cell.getX() + 8).reduced(0, 3);
+                g.setColour(t.text);
+                g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11.5f, true));
+                g.drawText(swatches[i].first, text.removeFromTop(text.getHeight() / 2),
+                           juce::Justification::bottomLeft, true);
+                g.setColour(t.text2);
+                g.setFont(alfa::ui::AlfaLookAndFeel::monoFont(10));
+                g.drawText("#" + swatches[i].second.toDisplayString(false), text,
+                           juce::Justification::topLeft, true);
+            }
         }
-    }
-    // Library: where sounds are kept and how many there are.
-    {
-        auto note = libraryNote_.toFloat();
-        g.setColour(t.text);
-        g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(12, true));
-        const auto count = store_ ? static_cast<int>(store_->entries().size()) : 0;
-        g.drawText(juce::String(count) + (count == 1 ? " sound" : " sounds") + " in the library",
-                   note.removeFromTop(20), juce::Justification::centredLeft, true);
-        g.setColour(t.text2);
-        g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11));
-        g.drawFittedText(store_ ? store_->directory().getFullPathName() : juce::String{}, note.toNearestInt(),
-                         juce::Justification::topLeft, 3);
+        // Library: where sounds are kept and how many there are.
+        {
+            auto note = libraryNote_.toFloat();
+            g.setColour(t.text);
+            g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(12, true));
+            const auto count = store_ ? static_cast<int>(store_->entries().size()) : 0;
+            g.drawText(juce::String(count) + (count == 1 ? " sound" : " sounds") + " in the library",
+                       note.removeFromTop(20), juce::Justification::centredLeft, true);
+            g.setColour(t.text2);
+            g.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11));
+            g.drawFittedText(store_ ? store_->directory().getFullPathName() : juce::String{},
+                             note.toNearestInt(), juce::Justification::topLeft, 3);
+        }
+        return;
     }
     // Engine: live readouts as tiles that share the card's height.
     {
@@ -949,14 +972,15 @@ void Editor::resized()
 {
     if (getWidth() < 1)
         return;
-    // Header: brand, depths, input mode, bypass, panic and settings on one line.
+    // Header: Play and Debug on the left, performance and settings on the right.
     auto top = juce::Rectangle<int>(20, 12, getWidth() - 40, 28);
     brandArea_ = top.removeFromLeft(150);
     brand_.setBounds(brandArea_.withTrimmedLeft(28));
     top.removeFromLeft(16);
-    for (const auto i : {0, 4, 1, 2})
-        tabs_[static_cast<size_t>(i)].setBounds(top.removeFromLeft(80));
-    tabs_[3].setBounds(top.removeFromRight(76));
+    playTab_.setBounds(top.removeFromLeft(80));
+    top.removeFromLeft(10);
+    debug_.setBounds(top.removeFromLeft(154));
+    settingsTab_.setBounds(top.removeFromRight(76));
     top.removeFromRight(8);
     panic_.setBounds(top.removeFromRight(72));
     top.removeFromRight(8);
@@ -1003,12 +1027,11 @@ void Editor::resized()
     footer_ = {20, getHeight() - 12 - keyboardHeight - (keyboardHeight ? 8 : 0) - 28, getWidth() - 40, 28};
     workspace_ = {20, 90, getWidth() - 40, footer_.getY() - 8 - 90};
 
-    // Play: the whole sound and its elements on the left, the sound space and the heading on the right,
-    // the controls along the bottom. Controls: the knobs on top, then influence, every layer live and XY.
+    // Play gives the spectrum and sound space the full width. Analysis adds elements and headings.
     auto play = workspace_;
     constexpr int gap = 10;
     shapeArea_ = {};
-    if (view_ == 4)
+    if (view_ == controlsView)
     {
         highArea_ = play.removeFromTop(juce::jmin(184, play.getHeight() * 2 / 5));
         play.removeFromTop(gap);
@@ -1020,47 +1043,69 @@ void Editor::resized()
     }
     else
     {
-        highArea_ = play.removeFromBottom(juce::jlimit(118, 132, play.getHeight() / 4));
-        play.removeFromBottom(gap);
-        // Shape: the eight wave feature knobs, and the preference faders when opened, above the controls.
+        highArea_ = {};
+        if (view_ != playView || !highControls_.empty())
+        {
+            highArea_ = play.removeFromBottom(juce::jlimit(118, 132, play.getHeight() / 4));
+            play.removeFromBottom(gap);
+        }
         // Short editors drop the shape row's direction words so the sound keeps a readable height.
         const auto compactShape = workspace_.getHeight() < 560;
         shape_.setCompact(compactShape);
-        shapeArea_ = play.removeFromBottom(WaveControls::preferredHeight(compactShape));
-        play.removeFromBottom(gap);
-        auto right = play.removeFromRight(juce::jlimit(320, 440, play.getWidth() * 33 / 100));
-        play.removeFromRight(gap);
-        // The heading takes the rows it lists and no more; the sound space takes the rest.
-        headingArea_ = right.removeFromBottom(juce::jlimit(
-            96, right.getHeight() / 2, HeadingView::preferredHeight(groups_.size(), right.getWidth())));
-        right.removeFromBottom(gap);
-        spaceArea_ = right;
-        scopeArea_ = play.removeFromTop(juce::jmax(play.getHeight() * 44 / 100, juce::jmin(128, play.getHeight() / 2)));
-        play.removeFromTop(gap);
-        elementsArea_ = play;
-        // Elements share one row; as many as fit at a readable width.
-        const auto fit = juce::jlimit(1, 5, (elementsArea_.getWidth() + gap) / (150 + gap));
-        const auto shown = juce::jmin(fit, static_cast<int>(elements_.size()));
-        const auto cellWidth = shown > 0 ? (elementsArea_.getWidth() - (shown - 1) * gap) / shown : 0;
-        for (int i = 0; i < static_cast<int>(elements_.size()); ++i)
+        if (shape_.isVisible())
         {
-            auto& element = *elements_[static_cast<size_t>(i)];
-            element.setVisible(view_ == 0 && i < shown);
-            if (i < shown)
-                element.setBounds(i == shown - 1
-                                      ? elementsArea_.withLeft(elementsArea_.getX() + i * (cellWidth + gap))
-                                      : juce::Rectangle<int>(elementsArea_.getX() + i * (cellWidth + gap),
-                                                             elementsArea_.getY(), cellWidth,
-                                                             elementsArea_.getHeight()));
+            shapeArea_ = play.removeFromBottom(WaveControls::preferredHeight(compactShape));
+            play.removeFromBottom(gap);
+        }
+        if (view_ == playView)
+        {
+            spaceArea_ = {};
+            if (space_.isVisible())
+            {
+                spaceArea_ = play.removeFromRight(play.getWidth() * 2 / 5);
+                play.removeFromRight(gap);
+            }
+            scopeArea_ = play;
+        }
+        else
+        {
+            auto right = play.removeFromRight(juce::jlimit(320, 440, play.getWidth() * 33 / 100));
+            play.removeFromRight(gap);
+            // The heading takes the rows it lists and no more; the sound space takes the rest.
+            headingArea_ = right.removeFromBottom(juce::jlimit(
+                96, right.getHeight() / 2, HeadingView::preferredHeight(groups_.size(), right.getWidth())));
+            right.removeFromBottom(gap);
+            spaceArea_ = right;
+            scopeArea_ = play.removeFromTop(
+                juce::jmax(play.getHeight() * 44 / 100, juce::jmin(128, play.getHeight() / 2)));
+            play.removeFromTop(gap);
+            elementsArea_ = play;
+            // Elements share one row; as many as fit at a readable width.
+            const auto fit = juce::jlimit(1, 5, (elementsArea_.getWidth() + gap) / (150 + gap));
+            const auto shown = juce::jmin(fit, static_cast<int>(elements_.size()));
+            const auto cellWidth = shown > 0 ? (elementsArea_.getWidth() - (shown - 1) * gap) / shown : 0;
+            for (int i = 0; i < static_cast<int>(elements_.size()); ++i)
+            {
+                auto& element = *elements_[static_cast<size_t>(i)];
+                element.setVisible(view_ == analysisView && i < shown);
+                if (i < shown)
+                    element.setBounds(
+                        i == shown - 1 ? elementsArea_.withLeft(elementsArea_.getX() + i * (cellWidth + gap))
+                                       : juce::Rectangle<int>(elementsArea_.getX() + i * (cellWidth + gap),
+                                                              elementsArea_.getY(), cellWidth,
+                                                              elementsArea_.getHeight()));
+            }
         }
     }
     space_.setBounds(spaceArea_.reduced(10).withTrimmedTop(24));
     heading_.setBounds(headingArea_);
     layerState_.setBounds(layerStateArea_.reduced(16, 12).withTrimmedTop(26));
-    auto high = highArea_.reduced(14, view_ == 4 ? 14 : 8);
-    high.removeFromTop(view_ == 4 ? 26 : 22);
-    auto highToolbar = view_ == 4 ? high.removeFromTop(28) : highArea_.reduced(14, 0).withY(highArea_.getY() + 6).withHeight(24);
-    if (view_ == 4)
+    auto high = highArea_.reduced(14, view_ == controlsView ? 14 : 8);
+    high.removeFromTop(view_ == controlsView ? 26 : 22);
+    auto highToolbar = view_ == controlsView
+                           ? high.removeFromTop(28)
+                           : highArea_.reduced(14, 0).withY(highArea_.getY() + 6).withHeight(24);
+    if (view_ == controlsView)
         layerSelect_.setBounds(highToolbar.removeFromLeft(160));
     else
         highToolbar.removeFromLeft(90);
@@ -1071,10 +1116,10 @@ void Editor::resized()
     pagePrevious_.setBounds(highToolbar.removeFromRight(26).reduced(0, 1));
     levelHeader_.setFont(alfa::ui::AlfaLookAndFeel::labelFont(11));
     levelHeader_.setColour(juce::Label::textColourId, look_.theme().text2);
-    levelHeader_.setJustificationType(view_ == 4 ? juce::Justification::centredLeft
-                                                 : juce::Justification::centredRight);
+    levelHeader_.setJustificationType(view_ == controlsView ? juce::Justification::centredLeft
+                                                            : juce::Justification::centredRight);
     levelHeader_.setBounds(highToolbar.reduced(8, 0));
-    high.removeFromTop(view_ == 4 ? 6 : 2);
+    high.removeFromTop(view_ == controlsView ? 6 : 2);
     high.removeFromBottom(10); // fingerprints
     const auto highWidth = high.getWidth() / 8;
     // A short page sits centred under its title row rather than leaving a hole at the right.
@@ -1105,8 +1150,8 @@ void Editor::resized()
     paramHeader_.setBounds(params.removeFromTop(25));
     // Paging only exists for the raw parameter list; a primitive's rows always fit one list.
     const auto raw = selectedPrimitive_ == 0;
-    rawPrevious_.setVisible(view_ == 1 && raw);
-    rawNext_.setVisible(view_ == 1 && raw);
+    rawPrevious_.setVisible(view_ == instancesView && raw);
+    rawNext_.setVisible(view_ == instancesView && raw);
     if (raw)
     {
         auto rawButtons = params.removeFromBottom(32);
@@ -1194,38 +1239,49 @@ void Editor::resized()
                 row.removeFromLeft(16);
             }
         meters_.setBounds(footer_.withLeft(footer_.getRight() - 120).reduced(0, 3));
-        // The status keeps a readable width; the live readouts take what is left and drop from the left.
-        status_.setBounds(row.withWidth(juce::jlimit(150, 320, row.getWidth() - 120 - 330)).withTrimmedLeft(4));
-        telemetry_.setBounds(status_.getBounds().withLeft(status_.getRight() - 110));
-        flowArea_ = footer_.withLeft(status_.getRight() + 12).withRight(meters_.getX() - 18);
+        row.removeFromRight(136);
+        telemetry_.setBounds(row.removeFromRight(110));
+        status_.setBounds(row.removeFromLeft(isDebug() ? juce::jmin(240, row.getWidth()) : row.getWidth()));
+        flowArea_ = row.withTrimmedLeft(8);
     }
     processor_.uiSettings().setProperty("width", getWidth(), nullptr);
     processor_.uiSettings().setProperty("height", getHeight(), nullptr);
 }
 void Editor::layoutSettings()
 {
-    // Cards: appearance with the live palette on the left; playing and library above, the loaded sound
-    // and the audio engine below on the right. Labels are painted from settingsLabels_ so nothing overlaps.
     settingsLabels_.clear();
     settingsCards_.clear();
     constexpr int gap = 10;
     auto area = settingsArea_;
-    auto appearance = area.removeFromLeft(juce::jlimit(300, 420, area.getWidth() * 34 / 100));
+    const auto inner = [](juce::Rectangle<int> card)
+    {
+        return card.reduced(16, 14).withTrimmedTop(30);
+    };
+    if (view_ == engineView)
+    {
+        auto engine = area.removeFromRight(area.getWidth() * 2 / 5);
+        area.removeFromRight(gap);
+        settingsCards_.push_back({area, "This sound", "resources and precision"});
+        settingsCards_.push_back({engine, "Audio engine", "live"});
+        engineArea_ = inner(engine);
+        auto resources = inner(area);
+        precision_.setBounds(resources.removeFromTop(24));
+        resources.removeFromTop(4);
+        hostPrecision_.setBounds(resources.removeFromBottom(36));
+        resources_.setBounds(resources.removeFromBottom(36));
+        capacity_.setBounds(resources.reduced(0, 8));
+        return;
+    }
+    if (view_ != settingsView)
+        return;
+    auto appearance = area.removeFromLeft((area.getWidth() - gap) / 2);
     area.removeFromLeft(gap);
-    auto upper = area.removeFromTop(132);
+    auto playing = area.removeFromTop(144);
     area.removeFromTop(gap);
-    auto playing = upper.removeFromLeft((upper.getWidth() - gap) / 2);
-    upper.removeFromLeft(gap);
-    auto library = upper;
-    auto engine = area.removeFromRight(juce::jlimit(240, 360, area.getWidth() * 2 / 5));
-    area.removeFromRight(gap);
-    auto sound = area;
-    settingsCards_.push_back({appearance, "Appearance", "interface only"});
+    auto library = area;
+    settingsCards_.push_back({appearance, "Appearance", {}});
     settingsCards_.push_back({playing, "Playing", {}});
     settingsCards_.push_back({library, "Sound library", {}});
-    settingsCards_.push_back({sound, "This sound", "resources and precision"});
-    settingsCards_.push_back({engine, "Audio engine", "live"});
-    const auto inner = [](juce::Rectangle<int> card) { return card.reduced(16, 14).withTrimmedTop(30); };
     const auto label = [this](juce::Rectangle<int>& column, const juce::String& text)
     {
         settingsLabels_.push_back({column.removeFromTop(20), text});
@@ -1262,58 +1318,88 @@ void Editor::layoutSettings()
     refresh_.setBounds(row);
     folder.removeFromTop(8);
     libraryNote_ = folder;
-
-    auto resources = inner(sound);
-    precision_.setBounds(resources.removeFromTop(24));
-    resources.removeFromTop(4);
-    hostPrecision_.setBounds(resources.removeFromBottom(36));
-    resources_.setBounds(resources.removeFromBottom(36));
-    resources.removeFromBottom(8);
-    if (view_ == 3)
-        capacity_.setBounds(resources.withTrimmedTop(6));
-    engineArea_ = inner(engine);
+}
+void Editor::updateControlVisibility()
+{
+    const auto controls = hasScope() || view_ == controlsView;
+    const auto paging = pagePrevious_.isEnabled() || pageNext_.isEnabled();
+    pagePrevious_.setVisible(controls && paging);
+    pageNext_.setVisible(controls && paging);
+    levelHeader_.setVisible(controls && isDebug());
+    order_.setVisible(controls && isDebug() && ranked_);
+    for (auto& knob : highControls_)
+        knob->setVisible(controls);
+}
+void Editor::updateShapeVisibility()
+{
+    // A runtime model takes precedence over the optional fallback matrix, just as in TensorExecution.
+    size_t width = 0;
+    if (sound_.contains("runtimeModel"))
+        width = sound_.at("runtimeModel").at("input_widths").at("wave_feature").get<size_t>();
+    if (sound_.contains("runtimeModels"))
+        for (const auto& entry : sound_.at("runtimeModels"))
+            width = std::max(width, entry.at("model").at("input_widths").at("wave_feature").get<size_t>());
+    for (size_t i = 0; i < waveMask_.size(); ++i)
+        waveMask_[i] = i < width;
+    if (!width && sound_.contains("wave_features"))
+    {
+        const auto& values = sound_.at("wave_features").at("matrix").at("values");
+        for (size_t i = 0; i < values.size(); ++i)
+            if (std::abs(values[i].get<double>()) > 0.0)
+                waveMask_[i % waveMask_.size()] = true;
+    }
 }
 void Editor::chooseView(int index)
 {
-    view_ = juce::jlimit(0, 4, index);
-    for (size_t i = 0; i < tabs_.size(); ++i)
-        tabs_[i].setToggleState(static_cast<int>(i) == view_, juce::dontSendNotification);
-    const auto controls = view_ == 0 || view_ == 4;
-    for (auto* c : std::initializer_list<juce::Component*>{&scope_, &space_, &heading_, &shape_})
-        c->setVisible(view_ == 0);
+    const auto wasPlay = view_ == playView;
+    view_ = juce::jlimit(0, int(analysisView), index);
+    playTab_.setToggleState(view_ == playView, juce::dontSendNotification);
+    settingsTab_.setToggleState(view_ == settingsView, juce::dontSendNotification);
+    debug_.setSelectedId(isDebug() ? view_ : 0, juce::dontSendNotification);
+    if (wasPlay != (view_ == playView))
+    {
+        rebuildHighControls();
+        refreshSpace();
+    }
+    if (view_ == playView)
+        space_.setHeading({});
+    scope_.detailed = view_ == analysisView;
+    scope_.setVisible(hasScope());
+    space_.setVisible(view_ == analysisView || (view_ == playView && space_.projection().valid));
+    heading_.setVisible(view_ == analysisView);
+    shape_.showFeatures(waveMask_, view_ == analysisView);
+    shape_.setVisible(view_ == analysisView ||
+                      (view_ == playView && std::count(waveMask_.begin(), waveMask_.end(), true) > 0));
     for (auto& element : elements_)
-        element->setVisible(view_ == 0);
+        element->setVisible(view_ == analysisView);
     for (auto* c : std::initializer_list<juce::Component*>{&layerSelect_, &influence_, &layerState_,
                                                            &exploration_, &xAxis_, &yAxis_})
-        c->setVisible(view_ == 4);
-    for (auto* c : std::initializer_list<juce::Component*>{&pagePrevious_, &pageNext_, &levelHeader_})
-        c->setVisible(controls);
-    order_.setVisible(controls && ranked_);
-    for (auto& knob : highControls_)
-        knob->setVisible(controls);
+        c->setVisible(view_ == controlsView);
+    updateControlVisibility();
     for (auto* c : std::initializer_list<juce::Component*>{&primitives_, &parameterViewport_,
                                                            &routingViewport_, &paramHeader_, &routeHeader_,
                                                            &rawPrevious_, &rawNext_, &newRoute_})
-        c->setVisible(view_ == 1);
+        c->setVisible(view_ == instancesView);
     for (auto* c :
          std::initializer_list<juce::Component*>{&addRoute_, &removeRoute_, &sourceKind_, &sourceElement_,
                                                  &routeDestination_, &routeWeight_, &routeWeightsTensor_})
-        c->setVisible(view_ == 1 && routeFormOpen_);
+        c->setVisible(view_ == instancesView && routeFormOpen_);
     for (auto* c : std::initializer_list<juce::Component*>{&matrixViewport_, &mappingLayer_, &expert_})
-        c->setVisible(view_ == 2);
+        c->setVisible(view_ == tensorView);
     for (auto* c :
          std::initializer_list<juce::Component*>{&matrixSelection_, &matrixValue_, &setMatrix_, &capacity_,
                                                  &reach_})
-        c->setVisible(view_ == 2 && !expertOpen_);
-    capacity_.setVisible((view_ == 2 && !expertOpen_) || view_ == 3);
+        c->setVisible(view_ == tensorView && !expertOpen_);
+    capacity_.setVisible((view_ == tensorView && !expertOpen_) || view_ == engineView);
     for (auto* c :
          std::initializer_list<juce::Component*>{&document_, &inspection_, &tensorValues_, &tensorSelect_,
                                                  &apply_, &exportJSON_, &importModel_, &compose_})
-        c->setVisible(view_ == 2 && expertOpen_);
-    for (auto* c : std::initializer_list<juce::Component*>{&theme_, &refresh_, &folder_, &exportTheme_,
-                                                           &importTheme_, &accent_, &gesture_, &precision_,
-                                                           &resources_, &hostPrecision_, &showKeyboard_})
-        c->setVisible(view_ == 3);
+        c->setVisible(view_ == tensorView && expertOpen_);
+    for (auto* c : std::initializer_list<juce::Component*>{
+             &theme_, &refresh_, &folder_, &exportTheme_, &importTheme_, &accent_, &gesture_, &showKeyboard_})
+        c->setVisible(view_ == settingsView);
+    for (auto* c : {&precision_, &resources_, &hostPrecision_})
+        c->setVisible(view_ == engineView);
     processor_.uiSettings().setProperty("view", view_, nullptr);
     resized();
     repaint();
@@ -1477,6 +1563,7 @@ void Editor::refreshSound()
     try
     {
         sound_ = nlohmann::json::parse(processor_.document().toStdString());
+        updateShapeVisibility();
         document_.setText(js(sound_.dump(2)), false);
         precision_.setText(processor_.scalarBytes() == 8 ? "Uniform DSP precision: float64"
                                                          : "Uniform DSP precision: float32",
@@ -1575,6 +1662,13 @@ juce::String Editor::controlName(size_t layer, size_t index) const
             if (const auto name = labels[index].get<std::string>(); !name.empty())
                 return js(name);
     return "X[" + juce::String(static_cast<int>(layer)) + "," + juce::String(static_cast<int>(index)) + "]";
+}
+juce::String Editor::macroName(size_t layer, size_t index) const
+{
+    const auto name = controlName(layer, index);
+    const auto coordinate =
+        "X[" + juce::String(static_cast<int>(layer)) + "," + juce::String(static_cast<int>(index)) + "]";
+    return name == coordinate ? "Macro " + juce::String(static_cast<int>(index) + 1) : name;
 }
 juce::String Editor::controlLabel(size_t layer, size_t index) const
 {
@@ -2453,7 +2547,9 @@ void Editor::rebuildHighControls()
             const auto name = controlName(layer, index);
             const auto coordinate =
                 "X[" + juce::String(highLayer_) + "," + juce::String(static_cast<int>(index)) + "]";
-            const auto title = learned ? juce::String(static_cast<int>(position) + 1) + "  " + name : name;
+            const auto title = view_ == playView ? macroName(layer, index)
+                               : learned         ? juce::String(static_cast<int>(position) + 1) + "  " + name
+                                                 : name;
             const auto raw = name == coordinate ? juce::String() : name;
             const auto focus = [this, index]
             {
@@ -2491,7 +2587,9 @@ void Editor::rebuildHighControls()
                 knob = std::move(deep);
             }
             allowRename(*label, raw, rename);
-            if (learned)
+            if (view_ == playView)
+                label->setTooltip("Double-click to rename");
+            else if (learned)
                 label->setTooltip(coordinate + "  learned importance " + compactText(importance[index]) +
                                   ". Double-click to rename");
             else if (name != coordinate)
@@ -2520,9 +2618,7 @@ void Editor::rebuildHighControls()
         xAxis_.setEnabled(count > 0);
         yAxis_.setEnabled(count > 0);
         exploration_.setEnabled(count > 0);
-        for (auto& control : highControls_)
-            control->setVisible(view_ == 0 || view_ == 4);
-        order_.setVisible((view_ == 0 || view_ == 4) && ranked_);
+        updateControlVisibility();
         resized();
     }
     catch (const std::exception& e)
@@ -2725,7 +2821,7 @@ void Editor::refreshSpace()
     const auto layer = static_cast<size_t>(highLayer_);
     if (layer < layers.size())
         for (size_t i = 0; i < layers[layer].at("values").size(); ++i)
-            names.add(controlName(layer, i));
+            names.add(view_ == playView ? macroName(layer, i) : controlName(layer, i));
     try
     {
         space_.setProjection(projectControls(sound_, layer, [this](size_t p) { return parameterName(p); }),
@@ -2944,18 +3040,18 @@ void Editor::timerCallback()
     syncMode();
     undo_.setEnabled(processor_.undoManager().canUndo());
     redo_.setEnabled(processor_.undoManager().canRedo());
-    if (view_ == 0)
+    if (hasScope())
     {
         scope_.tick();
-        shape_.refresh(scope_.tilt());
+        shape_.refresh(view_ == analysisView ? scope_.tilt() : std::nullopt);
     }
     meters_.repaint();
     exploration_.repaint();
     const auto fresh = telemetryFresh();
-    if (view_ == 0)
+    if (hasScope())
     {
         std::vector<float> parameters, levels;
-        if (fresh)
+        if (view_ == analysisView && fresh)
         {
             const auto count = juce::jmin(processor_.liveParameters.size(),
                                           sound_.at("tensors").at("parameters").at("values").size());
@@ -2966,15 +3062,18 @@ void Editor::timerCallback()
             for (size_t i = 0; i < instances; ++i)
                 levels.push_back(processor_.instanceLevels[i].load(std::memory_order_relaxed));
         }
-        const auto rate = processor_.getSampleRate();
-        for (auto& element : elements_)
-            element->setLive(parameters, levels, rate);
         if (!spaceDragging_)
             space_.setValues(currentLayerValues());
-        auto now = sound_.at("tensors").at("parameters").at("values").get<std::vector<double>>();
-        for (size_t i = 0; i < parameters.size() && i < now.size(); ++i)
-            now[i] = parameters[i];
-        updateHeading(now);
+        if (view_ == analysisView)
+        {
+            const auto rate = processor_.getSampleRate();
+            for (auto& element : elements_)
+                element->setLive(parameters, levels, rate);
+            auto now = sound_.at("tensors").at("parameters").at("values").get<std::vector<double>>();
+            for (size_t i = 0; i < parameters.size() && i < now.size(); ++i)
+                now[i] = parameters[i];
+            updateHeading(now);
+        }
         std::vector<std::pair<juce::String, std::vector<double>>> markers;
         if (highLayer_ == 0)
             for (size_t k = 0; k < snapshots_.size(); ++k)
@@ -2987,11 +3086,11 @@ void Editor::timerCallback()
                 }
         space_.setMarkers(std::move(markers));
     }
-    if (view_ == 4 && fresh)
+    if (view_ == controlsView && fresh)
         layerState_.setValues(liveLayerValues());
-    if (view_ == 3)
+    if (view_ == engineView)
         repaint(engineArea_);
-    if (view_ == 1)
+    if (view_ == instancesView)
     {
         primitives_.repaint();
         for (size_t i = 0; i < parameterRows_.size() && i < parameterRowIndex_.size(); ++i)
@@ -3005,7 +3104,7 @@ void Editor::timerCallback()
                 parameterLiveColour_[i]);
         }
     }
-    if (view_ == 2 && fresh)
+    if (view_ == tensorView && fresh)
     {
         const auto layers = sound_.value("control_layers", nlohmann::json::array());
         const auto layer = static_cast<size_t>(juce::jmax(0, mappingLayer_.getSelectedId() - 1));

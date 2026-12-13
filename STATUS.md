@@ -21,8 +21,8 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 | Area | Where | Notes |
 |---|---|---|
 | Tensor runtime | `src/tensor` | Recurrent deterministic execution, clocks, capacity validation, locks, assets. |
-| Plugin | `src/tensor_plugin`, `src/plugin` | VST3 + Standalone, instrument / FX / hybrid, 8 factory sounds, X controls, 8 wave feature knobs, expert tensor editing. |
-| WAV to Preset | `training/amo/corpus/wav_to_preset.py`, AMO Centre | Corpus encoder run 3 (`models/corpus-encoder/run3`), 32 structure families. |
+| Plugin | `src/tensor_plugin`, `src/plugin` | VST3 + Standalone, instrument / FX / hybrid, 8 factory sounds. Play shows mapped Shape knobs and macros. [Debug](src/tensor_plugin/README.md#editor) contains analysis, control layers, instances, tensor editing and engine diagnostics. |
+| WAV to Preset | `training/amo/corpus/wav_to_preset.py`, AMO Centre | Corpus encoder run 3 (`models/corpus-encoder/run3`), 32 structure families. Single-page import with optional pitch and export settings. Debug holds training, models and logs. |
 | Compare before saving | [AMO Centre](apps/control-center/README.md#compare-a-single-wav), `training/amo/corpus/audition.py` | Optional single-file audition of up to three playable structures, reference excerpt, matched-level note and fixed phrase previews, estimated pitch warnings. Controls measured only on save. WAV input supports 16/24/32-bit PCM and float32. |
 | Mix to Presets (export) | `training/amo/corpus/mixexport.py` | Per-instrument `.amo.json` + `.mid` + bus FX preset + report. CLI only. |
 | Plugin assimilation | AMO Centre, `apps/control-center/render-host` | Renders installed VST3/AU presets into a local timbre knowledge base. |
