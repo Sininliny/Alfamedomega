@@ -28,8 +28,9 @@ Turn a sample into a sound: WAV to Preset
 4. In Compare, listen to Reference (analysed excerpt), Note or Phrase (melody and chord).
    Pitch warnings are estimates. Choose "Save preset" to measure that sound's controls,
    or "Discard previews" to clear the temporary files. Only preview levels are matched.
-5. When it's done, open the plugin's (or the standalone's) sound library and press
-   "Refresh library". The new sounds are in the "WAV import" category.
+5. In the plugin or standalone app, click the current sound name to open the library.
+   If already open, close and reopen it. Select the preset under "WAV import" and
+   click "Load sound".
    The preset files are saved in %APPDATA%\Alfamedomega\TensorPresets.
 
 Everyday controls

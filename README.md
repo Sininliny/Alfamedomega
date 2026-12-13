@@ -1,24 +1,36 @@
 # Alfamedomega
 
-A universal audio tensor compiler: a trainable representation of how digital sounds can be
-constructed, transformed and controlled. The intended learned compiler predicts primitive activation,
-routing, parameter and modulation relationships, lowered into state allocation and schedules
-for a deterministic recurrent DSP runtime.
+Alfamedomega turns a recorded note into a playable instrument. The model picks a
+synthesis structure and its settings. The DSP engine generates the sound when you play.
 
-The core abstraction is **Audio Tensor Space**. Instrument, FX and hybrid operation are native
-requirements. This is not a traditional synthesizer, a preset generator or a modular DSP graph.
+## Try a sound
 
-**Status:** see [STATUS.md](STATUS.md) for what works, what is in progress and what was cut.
-`src/tensor` supplies versioned tensor programs, recurrent deterministic execution, independent
-clocks, padding masks, capacity validation, immutable assets and parameter locks. The
-`Alfamedomega` Standalone/VST3 entry supports native audio, MIDI/MPE, instrument/FX/hybrid
-execution, indexed X controls, eight wave feature knobs, editable control matrices, raw
-instance parameters, preset management and expert tensor editing. A recurrent runtime model
-can predict tensor controls; DSP generates audio.
+1. Open **AMO Centre → WAV to Preset**. For a first try, record one clean note
+   lasting about one or two seconds.
+2. Check **Compare before saving** and drop the WAV. Listen to **Reference**, then
+   try **Note** and **Phrase** on each of up to three sounds. The phrase ends on a chord.
+3. Choose **Save preset** on the sound you want. **Discard previews** clears the
+   temporary choices. If you prefer to convert a batch directly, leave Compare off.
+4. In the plugin or standalone app, click the current sound name to open the library.
+   Choose **WAV import**, select your preset and press **Load sound**. If the library was
+   already open, close and reopen it to see the new preset.
 
-`training/amo` supplies the data contracts, native rendering, the corpus encoder behind
-WAV to Preset, mix decomposition experiments and runtime model export. AMO Centre
-(`apps/control-center`) is the front end for them.
+See the [AMO Centre guide](apps/control-center/README.md#compare-a-single-wav) for
+file formats, pitch overrides and CLI commands. The [editor guide](src/tensor_plugin/README.md#editor)
+covers Play, Settings and Debug. [STATUS.md](STATUS.md) tracks work in progress.
+
+## How it works
+
+The **Audio Tensor Space** representation describes primitive activation, routing,
+parameters and modulation. `src/tensor` compiles these relationships into deterministic
+recurrent DSP with independent clocks, capacity checks, immutable assets and parameter locks.
+The standalone and VST3 hosts support audio, MIDI/MPE, instrument, FX and hybrid modes.
+A runtime model can predict tensor controls. Host automation keeps the same parameter IDs
+when the interface hides unused controls.
+
+`training/amo` supplies the corpus encoder, native rendering, training contracts, mix
+decomposition experiments and runtime model export. The Centre's **Debug** menu exposes
+the training, evaluation and inspection tools.
 
 The [project direction](docs/audio-tensor-space/mission.md),
 [runtime contract](docs/audio-tensor-space/runtime-contract.md) and

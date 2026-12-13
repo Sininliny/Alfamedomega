@@ -1,7 +1,7 @@
 # Alfamedomega interface and AMO Centre design
 
 - **Status:** Implemented in the tensor product editor (`src/tensor_plugin`) and AMO Centre (`apps/control-center`)
-- **Date:** 2026-10-01, Play and Controls redesigned 2026-10-14, visual style and heading 2026-10-15
+- **Updated 2026-12-13** for WAV audition, the simplified Play view and Debug navigation.
 - **Supersedes:** the 2026-09-29 method-first draft (Perform / Signal flow / Sound design / Customize,
   Musician / Student / Developer levels, 32 method knobs). It is in git history.
 - **Requirements:** [mission](../audio-tensor-space/mission.md), "User interaction and migration".
@@ -18,13 +18,13 @@
 
 ## Principles
 
-1. **One instrument, several depths, no audience modes.** Play, Controls, Instances and Tensor are views of the
-   same executable sound. Depth is reached by opening a view, not by declaring who you are.
-2. **Show relationships, not just numbers.** The direction's central idea is that one source affects
-   many destinations through matrices. Every view that edits a matrix also draws it.
-3. **Nothing invented.** Controls stay `X[layer,index]`; only bottom instance parameters carry the
-   semantic names in `parameter_metadata`. The UI adds no brightness/warmth macros and does not call
-   authored ordering "learned". The influence display is computed from the authored matrices.
+1. **Keep the first action obvious.** Open Centre to convert a WAV. Open Play to hear and
+   shape a sound. Both applications keep technical tools in **Debug**.
+2. **Show relationships where they can be edited.** Matrix editing and the influence display
+   use the authored control mappings.
+3. **Keep identities stable.** Play uses an authored label or a numbered Macro.
+   Debug exposes the same control as `X[layer,index]`. Display names and order have no
+   effect on automation IDs or stored values.
 4. **Viewing never changes sound.** Selecting instances, layers, cells or tensors is inspection.
    Edits happen only through a value entry, a knob, a lock or an explicit Apply.
 5. **What changes the sound's running context lives in the header.** Input mode (Instrument / FX /
@@ -35,10 +35,10 @@
 
 | Area | Contents |
 |---|---|
-| Header | Brand; Play / Controls / Instances / Tensor as underlined tabs; input mode Instrument · FX · Hybrid as a segmented group; Bypass; Panic; Settings |
+| Header | Brand, Play, Debug menu, Instrument · FX · Hybrid, Bypass, Panic and Settings |
 | Sound bar | Previous / next sound and the current name (opens the library) in one recessed field; Save as, Open, A / B (Shift-click captures), Capture, Undo, Redo |
 | Workspace | The selected view |
-| Footer | IN, MIX and OUT faders; status; state, notes, rate and block; IN / OUT meters as thin bars |
+| Footer | IN, MIX and OUT faders, status and meters. Debug also shows runtime counters as space allows. |
 | Keyboard | Optional, toggled in Settings; the full MIDI range fills the width |
 
 ### Visual language
@@ -50,7 +50,7 @@
 - **Tokens.** Graphite: background `#111317`, panel `#1B1E24`, line `#2A2E36`, text `#EBE9E4`,
   secondary `#8B9099`, accent amber `#F2A35E`, blue `#6AA2F5`, warning `#E27B62`. Paper: `#E9E7E2`,
   `#F4F3EF`, `#DDDAD3`, `#23252A`, `#6B6E75`, `#D9822F`, `#3B78D8`, `#C0502F`.
-- **Now and heading.** One grammar on every picture: a neutral solid line is the sound now; a dashed
+- **Now and heading.** In Debug → Sound analysis, a neutral solid line is the sound now; a dashed
   line is where the current movement takes it; the band between them is amber where the heading is
   higher and blue where it is lower. Module hues appear only as the small dot in a panel's title.
 
@@ -66,7 +66,18 @@ preference and latent violet. Hues are fixed; saturation and value adapt to the 
 
 ### Play
 
-The default view is about the sound, not the graph.
+Play shows the live spectrum and a draggable **Sound space** when a projection is available.
+Use **Macros** to edit the current layer. Double-click a name to rename a control.
+Empty layers and single-page navigation arrows stay hidden.
+
+**Shape** shows the wave inputs declared by a runtime model. When no model reads wave
+features, Play shows the nonzero columns of the fallback matrix. If neither applies,
+the row disappears. Switching views preserves the eight host parameters `wf0`–`wf7`.
+**Reset** resets all eight, including any hidden ones.
+
+### Debug → Sound analysis
+
+This view adds the element editors, measured changes, heading and control details.
 
 - **Sound elements.** Each primitive that has a natural picture is drawn the way it sounds, and
   instances of the same primitive share one card (eight voices draw eight curves):
@@ -131,9 +142,9 @@ The default view is about the sound, not the graph.
   positive turn of that control alone does to the group's most affected parameter, amber up, blue
   down, brighter for more (`Dp⁻¹ J Dx`, normalised over the page).
 
-### Controls
+### Debug → Controls
 
-The deep control surface: the layer's knobs on top (with the same per-group squares as Play), then
+The deep control surface: the layer's knobs on top (with the same per-group squares as Sound analysis), then
 **Influence**, **Layer state** (every layer's live values as slim bars, the page marked; click a bar
 to focus that control) and **XY** (two explicit axes).
 
@@ -166,7 +177,7 @@ The processor publishes, once per audio block and without locks, each instance's
 effective parameters the runtime used (`Runtime::effectiveParameters()`) and every layer's values.
 The editor uses them only while blocks keep arriving; otherwise it shows authored values.
 
-### Instances
+### Debug → Instances
 
 - **Instances:** one card per primitive with its voices together ("Partials ×8"): family stripe,
   title, primitive, activation and one live level per voice. "All parameters" keeps the raw list.
@@ -182,7 +193,7 @@ The editor uses them only while blocks keep arriving; otherwise it shows authore
   source colour, a diverging weight bar and an editable coefficient that moves all of them together. "Add relationship" opens the form only when
   asked, so it no longer overlaps the list.
 
-### Tensor
+### Debug → Tensor
 
 - **Control matrix:** a heat map of the selected layer's matrix, sources as columns and destinations as
   rows (named parameters on the last layer). Click a cell to select it and type its coefficient.
@@ -191,45 +202,53 @@ The editor uses them only while blocks keep arriving; otherwise it shows authore
   the summed size of its column (amber for what it raises, blue for what it lowers) and how many
   targets it has, with the matrix's coefficient count, largest value and density when there is room.
   Click a control to select its column.
-- **Expert:** the tensor value inspector, Apply / Export JSON, runtime model import, composition and
+- **Expert tools** opens the tensor value inspector, Apply / Export JSON, runtime model import, composition and
   the compiled inspection report. JSON is the last resort, not the main surface.
 
 ### Settings
 
-Five cards that fill the view: **Appearance** (theme, export / import, accent and the live palette as
-swatches with hex codes), **Playing** (knob drag, on-screen keyboard), **Sound library** (folder,
-refresh, how many sounds and where), **This sound** (precision and the capacity tiles) and **Audio
-engine** (sample rate, block time, latency, active notes, state values, channels; live). Settings never
-change the sound.
+**Appearance** covers theme, import, export, accent and palette. **Playing** covers
+knob drag and the keyboard. **Sound library** shows the folder, sound count and refresh action.
+
+### Debug → Audio engine
+
+**This sound** shows DSP precision and capacity. **Audio engine** shows live sample rate,
+block time, latency, active notes, state values and channel counts. **Play** returns to the
+instrument. View IDs 0–4 retain their original meanings for saved sessions. Engine uses 5
+and Sound analysis uses 6.
 
 ## AMO Centre
 
-The window is named **AMO Centre**. The Audio Tensor Space work comes first; the four legacy pages
-(models, method training, preferences, plugin assimilation) are grouped under a **Legacy** heading at
-the bottom of the navigation and stay fully working.
+The home page is **WAV to Preset**. Direct import accepts multiple files. For **Compare
+before saving**, drop one WAV. **Options** contains pitch, destination and preview export.
+Progress, Cancel, pitch warnings and save confirmation stay on the page. Detailed logs live
+under **Debug → Jobs**.
 
-The old Audio Tensor Space page was eight unlabelled path fields over eight buttons, without Browse
-buttons or the app's styling, so any button could be pressed with the wrong fields filled. It is now
-one page per task, each asking only for what that task needs:
+Numbered candidates follow the encoder's order. Each has a single note and the same
+four-second phrase. **Debug → Show sound details** reveals structure names and estimates.
+Only **Save preset** measures the selected construction's controls and writes it to the
+library in comparison mode. **Discard previews** clears temporary files. Switching to
+another page and back preserves the audition.
 
-| Page | Task | Inputs |
+| Shortcut | Destination | Purpose |
 |---|---|---|
-| Import sound | WAV → editable tensor preset | WAV model, recording, tensor template, parameter bounds, output; recovery target, presence threshold, sample rate |
-| Datasets | Build a controlled dataset, then check a manifest | Dataset plan, new output folder; manifest, model category |
-| Train | One of four separate model roles | Role, manifest, output model, checkpoint, resume |
-| Evaluate | Native reconstruction report | Model, manifest, report path |
-| Rank controls | Learned control order for one X layer of a sound | Sound, context importance model, context features, layer, output sound |
+| Ctrl+1 | WAV to Preset | Return home |
+| Ctrl+2 | Debug → Import sound | Use a trained WAV model with a template and parameter bounds |
+| Ctrl+3 | Debug → Datasets | Build a dataset and check a manifest |
+| Ctrl+4 | Debug → Train | Train WAV recognition or the runtime compiler |
+| Ctrl+5 | Debug → Evaluate | Measure reconstruction and write a report |
+| Ctrl+6 | Debug → Jobs | View progress, logs and errors or cancel a job |
+| Ctrl+7 | Debug → Settings | Set model paths, repository, Python and render host |
+| Ctrl+8 | Debug → Preferences | Inspect the frozen preference tools |
+| Ctrl+9 | Debug → Plugin assimilation | Inspect installed plugins and analyse their presets |
 
-The repository comes from Settings (falling back to the source tree). Results chain forward: a
-built dataset fills the manifest fields, a trained WAV model fills Evaluate and Import. Every page
-shows its latest job's status, progress and log tail and links to Jobs.
+See the [Centre guide](../../apps/control-center/README.md#compare-a-single-wav) for the
+CLI workflow and [training guide](../control-center/amo-training-system.md) for model roles.
 
 ## Decisions
 
 1. Users can name X controls (Sinin, 2026-10-01: part of "full customisation").
-2. The Play view shows a learned control ranking when a trained importance model has produced one
-   (Sinin, 2026-10-01). The ranking is computed for an explicit context file; re-ranking live from
-   the playing state needs a defined encoding of that state into the model's features, which does
-   not exist yet.
+2. Play respects a ranking already embedded in a sound. **Debug → Controls** exposes the
+   order switch and ranking details. The local ranking trainer has been retired.
 3. Visualise sound elements and the control space, not the whole graph (Sinin, 2026-10-14). The
    signal-graph centrepiece first proposed that day was dropped.

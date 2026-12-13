@@ -24,7 +24,8 @@
 4. 比较模式下，Reference 播放分析用的原声片段，Note 播放单音，Phrase 播放旋律与和弦。
    音高提示仅供参考。点 "Save preset" 为选中的音色测量控件并保存，或点 "Discard previews"
    清除临时试听文件。试听会调整电平，保存的音色保留原增益。
-5. 转换完成后，打开插件（或独立版）的音色库，点刷新按钮，新音色在 "WAV import" 分类里。
+5. 在插件或独立版里点当前音色名打开音色库。如果音色库已经打开，请关闭再打开。
+   在 "WAV import" 分类中选中刚保存的预设，点 "Load sound" 开始演奏。
    音色文件保存在 %APPDATA%\Alfamedomega\TensorPresets。
 
 日常操作

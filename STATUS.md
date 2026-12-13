@@ -22,6 +22,7 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 |---|---|---|
 | Tensor runtime | `src/tensor` | Recurrent deterministic execution, clocks, capacity validation, locks, assets. |
 | Plugin | `src/tensor_plugin`, `src/plugin` | VST3 + Standalone, instrument / FX / hybrid, 8 factory sounds. Play shows mapped Shape knobs and macros. [Debug](src/tensor_plugin/README.md#editor) contains analysis, control layers, instances, tensor editing and engine diagnostics. |
+| Factory wave feature mappings | [Factory programs](programs/factory/README.md) | PR #63 added 19 measured knob mappings across seven of eight sounds. FIR Sculpt has no Shape row on Play. |
 | WAV to Preset | `training/amo/corpus/wav_to_preset.py`, AMO Centre | Corpus encoder run 3 (`models/corpus-encoder/run3`), 32 structure families. Single-page import with optional pitch and export settings. Debug holds training, models and logs. |
 | Compare before saving | [AMO Centre](apps/control-center/README.md#compare-a-single-wav), `training/amo/corpus/audition.py` | Optional single-file audition of up to three playable structures, reference excerpt, matched-level note and fixed phrase previews, estimated pitch warnings. Controls measured only on save. WAV input supports 16/24/32-bit PCM and float32. |
 | Mix to Presets (export) | `training/amo/corpus/mixexport.py` | Per-instrument `.amo.json` + `.mid` + bus FX preset + report. CLI only. |
@@ -31,8 +32,7 @@ Work that does not serve one of these two, or the plumbing they need, waits.
 
 | Item | State |
 |---|---|
-| Mix separation (stage 1 of Mix to Presets) | Separator run 4 on Kaggle. Best so far ties the one-stage mix model (resynth D 1.51). Decide after run 4: keep, or replace stage 1 with an off-the-shelf separator and transcriber. Part encoder (family accuracy 0.88) stays either way. |
-| Factory wave feature mappings | PR #63 (measured linear fallback per factory sound). |
+| Mix separation (stage 1 of Mix to Presets) | Run 4 reached two-stage resynthesis D 1.51 after refinement. Note-query extraction and its evaluation are tracked separately in [Mix design §§16–17](training/amo/corpus/MIX-DESIGN.md). |
 | Unified controls | Step 1 done: `training/amo/controls.py` measures two banks per WAV to Preset export (Bank A "novel": ranked by how much an effects chain on the original cannot imitate; Bank B "controllable": measured wave knobs with pitch/loudness held). Writes `controls` (amo.controls/1, per-pitch-anchor directions over parameters, routing and modulation) and a `wave_features` fallback. The plugin plays only the fallback so far; Bank A lives mostly in routing/modulation weights (partial and mode ratios, FM depth), which needs a plugin reader for `controls`. Next: that reader or the affordance library (steps 2-4 of the design). |
 
 ## Frozen (kept, not developed)

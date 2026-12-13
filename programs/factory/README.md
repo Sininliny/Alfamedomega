@@ -43,6 +43,7 @@ Wave feature knobs use a measured linear fallback (`wave_features`, generated in
 `src/tensor_plugin/src/FactoryWaveFeatures.inc` by `python -m training.amo.factory_wave
 --write`, then exported here). Each knob was rendered at -1 and +1 and kept only when its
 descriptor moved the right way and no other descriptor moved further; failed knobs are
-zero. FIR Sculpt has no editable parameters, so it carries no fallback and its knobs stay
-dimmed. Re-export these copies after regenerating:
+zero. Play shows only the mapped Shape knobs. FIR Sculpt has no editable parameters,
+so it has no Shape row. **Debug → Sound analysis** retains all eight controls for inspection.
+Re-export these copies after regenerating the mappings.
 `ALFA_FACTORY_EXPORT_DIR=programs/factory alfa_tensor_host_tests "[.factory-export]"`.
