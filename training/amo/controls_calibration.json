@@ -835,5 +835,11 @@
    -3.000863803604409,
    -2.9121738337462504
   ]
- ]
+ ],
+ "complexity_spread": {
+  "density": 2.20094,
+  "inharmonicity": 0.157823,
+  "evolution": 0.066363,
+  "texture": 0.089043
+ }
 }
