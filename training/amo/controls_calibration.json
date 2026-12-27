@@ -841,5 +841,11 @@
   "inharmonicity": 0.157823,
   "evolution": 0.066363,
   "texture": 0.089043
+ },
+ "complexity_spread": {
+  "change_length": 0.2276,
+  "states": 0.8,
+  "independence": 0.133791,
+  "turns": 0.183408
  }
 }

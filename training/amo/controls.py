@@ -23,6 +23,8 @@ Bank C "timbre saturation" (not the SATURATION effect, which is drive): one-side
     0 = the loaded sound, 1 = most saturated. Each raises one measured kind of timbre
     saturation (TIMBRE_SATURATION) while the other kinds, pitch and loudness are held back,
     and is cut where rendering stops showing it rise.
+Bank D "complexity": built the same way, for how much the timbre keeps doing something new
+    during a long held note: change_length, states, independence, turns (complexity.py).
 
 Notation: z is a per-coordinate normalised position, (u - u0) / (u_max - u_min), where u is
 the value (linear) or its logarithm (log coordinates). G_a = J_a^T J_a + lambda I is the
@@ -39,6 +41,7 @@ the parameter tensor that the plugin reads today.
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import copy
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -46,6 +49,7 @@ import sys
 
 import numpy as np
 
+from . import complexity
 from . import perceptual
 from . import wave_features as wf
 
@@ -81,12 +85,28 @@ NOVEL_MODES = 12
 # Kinds of timbre saturation, with the unit of each raw measure (timbre_saturation()).
 TIMBRE_SATURATION = ("density", "inharmonicity", "evolution", "texture")
 TIMBRE_SATURATION_UNITS = ("bits", "share of f0", "0..1", "modulation depth")
-TIMBRE_SATURATION_TRUST = 0.6       # largest z move of any coordinate at knob = 1 (one-sided)
-TIMBRE_SATURATION_GRID = (0.25, 0.5, 0.75, 1.0)
-TIMBRE_SATURATION_CROSS = 1.0       # weight of the squared move of the other kinds, relative to G
-TIMBRE_SATURATION_MIN = 0.1         # smallest rise at knob = 1, in calibrated spreads
+RISING_TRUST = 0.6           # largest z move of any coordinate at knob = 1 (one-sided)
+RISING_GRID = (0.25, 0.5, 0.75, 1.0)
+RISING_CROSS = 1.0           # weight of the squared move of the other kinds, relative to G
+RISING_MIN = 0.1             # smallest rise at knob = 1, in calibrated spreads
+LONG_SECONDS, LONG_NOTE_OFF = 3.5, 2.5     # the held note complexity is measured on
 CALIBRATION = Path(__file__).resolve().parent / "controls_calibration.json"
 LOG_UNITS = ("attack", "decay", "release", "T60", "seconds", "Hz", "delay")
+
+
+@dataclass(frozen=True)
+class Rising:
+    """A bank of one-sided knobs that each raise one measured kind (banks C and D)."""
+    key: str                 # name in measurements, records and the calibration file
+    label: str
+    kinds: tuple
+    units: tuple
+    cross: float             # cost of moving the other kinds, see specific_rise
+
+
+TIMBRE = Rising("timbre_saturation", "timbre saturation", TIMBRE_SATURATION, TIMBRE_SATURATION_UNITS, 0.5)
+# More states usually take more time, so the kinds of complexity may rise together more freely.
+COMPLEXITY = Rising("complexity", "complexity", complexity.KINDS, complexity.UNITS, 0.25)
 
 
 def _lib():
@@ -198,20 +218,21 @@ class Space:
 
 # ----------------------------------------------------------------------------- measurement
 
-def performance(note, velocity):
-    frames = int(round(SECONDS * SR))
+def performance(note, velocity, seconds=None, note_off=None):
+    seconds, note_off = seconds or SECONDS, note_off or NOTE_OFF
+    frames = int(round(seconds * SR))
     midi = np.zeros((frames, 3), np.float32)
     midi[:, 0] = 440.0 * 2 ** ((note - 69) / 12)
     midi[:, 1] = velocity
-    midi[:int(round(NOTE_OFF * SR)), 2] = 1.0
+    midi[:int(round(note_off * SR)), 2] = 1.0
     return midi
 
 
-def render(doc, note, velocity):
+def render(doc, note, velocity, *timing):
     from .native import NativeRuntime
     prepare = _lib()
     with NativeRuntime(doc, SR, prepare.LIB) as runtime:
-        audio = prepare.audible(doc, runtime.render(midi=performance(note, velocity)))
+        audio = prepare.audible(doc, runtime.render(midi=performance(note, velocity, *timing)))
     if not np.isfinite(audio).all():
         raise ValueError("nonfinite render")
     return audio
@@ -338,17 +359,19 @@ def _init(doc, family):
 def _task(job):
     """job: (kind, payload, note, velocity, phi) -> measurement or None if it does not render.
 
-    phi: True for everything, "timbre_saturation" for timbre saturation, pitch and loudness only (search_c).
+    phi: True for everything; the key of a Rising bank for its kinds, pitch and loudness only.
+    Complexity is measured on the long held note.
     """
     kind, payload, note, velocity, phi = job
     space = _WORKER["space"]
     doc = space.document(z=payload) if kind == "z" else space.document(parameters=payload)
     try:
-        audio = render(doc, note, velocity)
+        audio = render(doc, note, velocity, *((LONG_SECONDS, LONG_NOTE_OFF) if phi == COMPLEXITY.key else ()))
     except ValueError:
         return None
-    if phi == "timbre_saturation":
-        return {"timbre_saturation": timbre_saturation(audio, note), "pitch": pitch_cents(audio, note),
+    if phi in (TIMBRE.key, COMPLEXITY.key):
+        kinds = timbre_saturation(audio, note) if phi == TIMBRE.key else complexity.measure(audio, SR)
+        return {phi: kinds, "pitch": pitch_cents(audio, note),
                 "loudness": loudness_db(audio)}
     result = measure(audio, note, phi)
     if kind == "z" and payload is not None and not np.any(payload):
@@ -377,10 +400,10 @@ class Pool:
 # ----------------------------------------------------------------------------- calibration
 
 def calibrate(draws=6, notes=(48, 72), seed=20261206):
-    """Descriptor percentiles and timbre saturation spreads over random constructions of every family."""
+    """Descriptor percentiles and the spreads of banks C and D over random constructions of every family."""
     prepare = _lib()
     rng = np.random.default_rng(seed)
-    samples, valid, kinds = [], [], []
+    samples, valid, kinds, long = [], [], [], []
     for name in prepare.NAMES:
         if name.startswith("fx_"):
             continue
@@ -389,14 +412,19 @@ def calibrate(draws=6, notes=(48, 72), seed=20261206):
             for note in notes:
                 try:
                     audio = render(doc, note, JACOBIAN_VELOCITY)
+                    held = render(doc, note, JACOBIAN_VELOCITY, LONG_SECONDS, LONG_NOTE_OFF)
                 except ValueError:
                     continue
                 v, ok = wf.measure(audio.T, SR, [wf.Segment(0.0, NOTE_OFF)])
                 kinds.append(timbre_saturation(audio, note))
+                long.append(complexity.measure(held, SR))
                 samples.append(v)
                 valid.append(ok)
-    low, high = np.percentile(np.array(kinds), (25, 75), axis=0)
-    return wf.Calibration.fit(np.array(samples), np.array(valid)), high - low
+    spreads = {}
+    for bank, values in ((TIMBRE, kinds), (COMPLEXITY, long)):
+        low, high = np.percentile(np.array(values), (25, 75), axis=0)
+        spreads[bank.key] = high - low
+    return wf.Calibration.fit(np.array(samples), np.array(valid)), spreads
 
 
 def load_calibration(path=CALIBRATION):
@@ -406,10 +434,10 @@ def load_calibration(path=CALIBRATION):
     return wf.Calibration.from_json(json.loads(path.read_text(encoding="utf-8")))
 
 
-def load_timbre_saturation_spread(path=CALIBRATION):
-    """Interquartile range of every kind of timbre saturation over the corpus families."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))["timbre_saturation_spread"]
-    return np.array([float(data[name]) for name in TIMBRE_SATURATION])
+def load_spread(bank, path=CALIBRATION):
+    """Interquartile range of every kind of `bank` over the corpus families."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))[f"{bank.key}_spread"]
+    return np.array([float(data[name]) for name in bank.kinds])
 
 
 # ----------------------------------------------------------------------------- directions
@@ -950,7 +978,7 @@ def novel_modes(measurement, chain, count=NOVEL_MODES):
 
 # ----------------------------------------------------------------------------- timbre saturation
 
-def one_sided_scale(w, bounds, trust=TIMBRE_SATURATION_TRUST):
+def one_sided_scale(w, bounds, trust=RISING_TRUST):
     """Like scale(), but only the bounds the move heads for count."""
     if np.abs(w).max() <= 1e-12:
         return 0.0
@@ -959,55 +987,58 @@ def one_sided_scale(w, bounds, trust=TIMBRE_SATURATION_TRUST):
     return float(max(min([trust / np.abs(w).max()] + limits), 0.0))
 
 
-def specific_rise(rise, k):
-    """Rise of kind k minus half the mean absolute move of the other kinds (last axis = kinds)."""
+def specific_rise(rise, k, cross=TIMBRE.cross):
+    """Rise of kind k minus `cross` times the mean absolute move of the other kinds (last axis = kinds)."""
     rise = np.asarray(rise)
-    return rise[..., k] - 0.5 * np.abs(np.delete(rise, k, axis=-1)).mean(-1)
+    return rise[..., k] - cross * np.abs(np.delete(rise, k, axis=-1)).mean(-1)
 
 
-def search_c(measurement, spread):
+def search_rising(measurement, bank, spread, extra=()):
     """One full-range direction per kind, found on renders instead of gradients.
 
-    Timbre saturation bends along long moves (a partial that leaves one harmonic nears the next), so
-    a gradient at the loaded sound misses most of the range. From the loaded sound, every free
-    coordinate is tried at its far positions; those that raise kind k specifically are then
-    added one at a time, best first, and kept only if the combination scores higher. Pitch and
-    loudness past their tolerance cost score. One z for all notes, judged on two of them.
+    The kinds bend along long moves (a partial that leaves one harmonic nears the next), so a
+    gradient at the loaded sound misses most of the range. From the loaded sound, every free
+    coordinate, and every whole z move in `extra`, is tried at its far positions; those that
+    raise kind k specifically are then added one at a time, best first, and kept only if the
+    combination scores higher. Pitch and loudness past their tolerance cost score. One z for
+    all notes, judged on two of them.
     """
     space, pool = measurement.space, measurement.pool
     notes = [measurement.anchors[i] for i in sorted({len(measurement.anchors) // 4,
                                                      3 * (len(measurement.anchors) - 1) // 4})]
-    bounds = np.clip(space.z_bounds(), -TIMBRE_SATURATION_TRUST, TIMBRE_SATURATION_TRUST)
-    K, kinds = space.K, range(len(TIMBRE_SATURATION))
+    bounds = np.clip(space.z_bounds(), -RISING_TRUST, RISING_TRUST)
+    K, kinds = space.K, range(len(bank.kinds))
 
     def scores(points):
-        jobs = [("z", z, n, JACOBIAN_VELOCITY, "timbre_saturation") for z in points for n in notes]
+        jobs = [("z", z, n, JACOBIAN_VELOCITY, bank.key) for z in points for n in notes]
         results = pool.map(jobs)
-        out = np.full((len(points), len(TIMBRE_SATURATION)), -np.inf)
+        out = np.full((len(points), len(bank.kinds)), -np.inf)
         for i in range(len(points)):
             rows = results[i * len(notes):(i + 1) * len(notes)]
             if any(r is None for r in rows):
                 continue
-            rise = np.mean([(r["timbre_saturation"] - b["timbre_saturation"]) / spread
+            rise = np.mean([(r[bank.key] - b[bank.key]) / spread
                             for r, b in zip(rows, base)], axis=0)
             cost = 0.0                        # of the worst note, in tolerances past the first
             for r, b in zip(rows, base):
                 cost = max(cost, abs(r["loudness"] - b["loudness"]) / LOUDNESS_TOLERANCE - 1)
                 if r["pitch"] is not None and b["pitch"] is not None:
                     cost = max(cost, abs(r["pitch"] - b["pitch"]) / PITCH_TOLERANCE - 1)
-            out[i] = [float(specific_rise(rise, k)) - 0.5 * cost for k in kinds]
+            out[i] = [float(specific_rise(rise, k, bank.cross)) - 0.5 * cost for k in kinds]
         return out
 
-    base = pool.map([("z", np.zeros(K), n, JACOBIAN_VELOCITY, "timbre_saturation") for n in notes])
-    moves = [(int(i), float(f * bounds[i, side])) for i in np.flatnonzero(measurement.free)
-             for side in (0, 1) for f in (0.5, 1.0) if abs(f * bounds[i, side]) > 1e-6]
-    if not moves:
-        return {}
+    base = pool.map([("z", np.zeros(K), n, JACOBIAN_VELOCITY, bank.key) for n in notes])
     singles = []
-    for i, step in moves:
-        z = np.zeros(K)
-        z[i] = step
-        singles.append(z)
+    for i in np.flatnonzero(measurement.free):
+        for side in (0, 1):
+            for f in (0.5, 1.0):
+                if abs(f * bounds[i, side]) > 1e-6:
+                    z = np.zeros(K)
+                    z[i] = f * bounds[i, side]
+                    singles.append(z)
+    singles += [np.clip(z, bounds[:, 0], bounds[:, 1]) for z in extra]
+    if not singles:
+        return {}
     alone = scores(singles)
     order = {k: [j for j in np.argsort(-alone[:, k]) if alone[j, k] > 0] for k in kinds}
     best = {k: (np.zeros(K), 0.0) for k in kinds}
@@ -1015,9 +1046,8 @@ def search_c(measurement, spread):
         trial = {}
         for k in kinds:                       # the kinds advance together: one parallel batch
             if step < len(order[k]):
-                i, value = moves[order[k][step]]
-                trial[k] = best[k][0].copy()
-                trial[k][i] = value
+                move = singles[order[k][step]]
+                trial[k] = np.where(move != 0, move, best[k][0])
         result = scores(list(trial.values()))
         for row, (k, z) in enumerate(trial.items()):
             if result[row, k] > best[k][1]:
@@ -1025,10 +1055,18 @@ def search_c(measurement, spread):
     return {k: z for k, (z, value) in best.items() if value > 0}
 
 
-def bank_c_candidates(measurement, spread, others=()):
-    """Upward directions for every kind of timbre saturation.
+def searched_candidates(measurement, bank, spread, extra=()):
+    """search_rising's directions as candidates; all there is for Bank D, whose kinds count states
+    and so have no useful gradient."""
+    return [{"name": bank.kinds[k], "kind": k, "source": "search", "z": {n: z for n in measurement.anchors},
+             "scale": {n: 1.0 for n in measurement.anchors}}
+            for k, z in search_rising(measurement, bank, spread, extra).items()]
 
-    Per kind k, the best full-range move search_c finds, and the least perceptual change per
+
+def bank_c_candidates(measurement, spread, others=()):
+    """Upward directions for every kind of timbre saturation (Bank C).
+
+    Per kind k, the best full-range move search_rising finds, and the least perceptual change per
     unit of rise that pays for moving the other kinds:
 
         min_w w^T (G + mu sum_{j != k} a_j a_j^T) w   s.t.  a_k w = 1,  C w = 0,
@@ -1045,19 +1083,15 @@ def bank_c_candidates(measurement, spread, others=()):
         if all(v > 0 for v in size.values()):
             out.append({"name": TIMBRE_SATURATION[k], "kind": k, "source": source, "z": z, "scale": size})
 
-    searched = search_c(measurement, spread)
+    out.extend(searched_candidates(measurement, TIMBRE, spread))
     for k in range(len(TIMBRE_SATURATION)):
-        if k in searched:
-            out.append({"name": TIMBRE_SATURATION[k], "kind": k, "source": "search",
-                        "z": {n: searched[k] for n in measurement.anchors},
-                        "scale": {n: 1.0 for n in measurement.anchors}})
         least = {}
         for n in measurement.anchors:
             a = measurement.Jk[n] / spread[:, None]
             if not np.any(a[k]):
                 break
             other = np.delete(a, k, axis=0)
-            weight = TIMBRE_SATURATION_CROSS * float(
+            weight = RISING_CROSS * float(
                 np.trace(measurement.G[n][np.ix_(measurement.free, measurement.free)]) / max((a ** 2).sum(), 1e-12))
             G = measurement.G[n] + weight * other.T @ other
             w = constrained(G, np.vstack([a[k]] + list(measurement.C[n])), [1.0] + [0.0] * len(measurement.C[n]))
@@ -1076,39 +1110,47 @@ def bank_c_candidates(measurement, spread, others=()):
     return out
 
 
-def evaluate_c(measurement, fits, spread, candidates):
-    """Render every timbre saturation candidate on TIMBRE_SATURATION_GRID; keep the range over which it rises.
+def evaluate_rising(measurement, fits, bank, spread, candidates):
+    """Render every candidate of `bank` on RISING_GRID; keep the range over which it rises.
 
     `reach` is the largest grid point up to which the mean rise is strictly increasing, the
     note-wise rise is positive on CONSISTENCY of notes and pitch and loudness hold. The knob
     is rescaled so that 1 is that point. A knob cut at the first grid point is measured once
     more on its shortened range, so that its rise is known inside it.
     """
-    _rises(measurement, fits.chain.keys, spread, candidates)
-    short = [c for c in candidates if c["reach"] == TIMBRE_SATURATION_GRID[0]]
-    _rises(measurement, fits.chain.keys, spread, short)
+    _rises(measurement, fits.chain.keys, bank, spread, candidates)
+    short = [c for c in candidates if c["reach"] == RISING_GRID[0]]
+    _rises(measurement, fits.chain.keys, bank, spread, short)
     moved = [c for c in candidates if c["reach"] > 0]
     for cand, (fit, base, setting, _) in zip(moved, fits.map([c.pop("end") for c in moved])):
         cand.update(effect=base / JND, n_rel=fit / max(base, 1e-12), n_abs=fit / JND, chain=setting)
     return candidates
 
 
-def _rises(measurement, keys, spread, candidates):
+def _rises(measurement, keys, bank, spread, candidates):
     """Fill reach, curve, rise and the band levels at the knob's end; rescale to the reach."""
     pool = measurement.pool
-    layout = [(ci, n, v, c) for ci in range(len(candidates)) for n, v in keys for c in TIMBRE_SATURATION_GRID]
-    results = pool.map([("z", c * candidates[ci]["z"][n] * candidates[ci]["scale"][n], n, v, False)
-                        for ci, n, v, c in layout])
-    table = dict(zip(layout, results))
+    layout = [(ci, n, v, c) for ci in range(len(candidates)) for n, v in keys for c in RISING_GRID]
+    moves = [c * candidates[ci]["z"][n] * candidates[ci]["scale"][n] for ci, n, v, c in layout]
+    table = dict(zip(layout, pool.map([("z", z, n, v, False) for z, (ci, n, v, c) in zip(moves, layout)])))
+    base = [measurement.base[key] for key in keys]
+    if bank is not TIMBRE:                    # its kinds come from renders of their own
+        zero = np.zeros(measurement.space.K)
+        own = pool.map([("z", z, n, v, bank.key) for z, (ci, n, v, c) in zip(moves, layout)]
+                       + [("z", zero, n, v, bank.key) for n, v in keys])
+        if any(b is None for b in own[len(layout):]):
+            raise ValueError(f"the construction does not render the {bank.label} note")
+        for key, row in zip(layout, own):
+            table[key] = None if row is None or table[key] is None else dict(table[key], **{bank.key: row[bank.key]})
+        base = [dict(b, **{bank.key: row[bank.key]}) for b, row in zip(base, own[len(layout):])]
     for ci, cand in enumerate(candidates):
         k = cand["kind"]
-        cand["reach"], last, curve = 0.0, 0.0, [np.zeros(len(TIMBRE_SATURATION))]
-        for c in TIMBRE_SATURATION_GRID:
+        cand["reach"], last, curve = 0.0, 0.0, [np.zeros(len(bank.kinds))]
+        for c in RISING_GRID:
             rows = [table[(ci, n, v, c)] for n, v in keys]
             if any(r is None for r in rows):
                 break
-            base = [measurement.base[key] for key in keys]
-            rise = np.array([(r["timbre_saturation"] - b["timbre_saturation"]) / spread for r, b in zip(rows, base)])
+            rise = np.array([(r[bank.key] - b[bank.key]) / spread for r, b in zip(rows, base)])
             loud = np.percentile([abs(r["loudness"] - b["loudness"]) for r, b in zip(rows, base)], 90)
             pitch = [abs(r["pitch"] - b["pitch"]) for r, b in zip(rows, base)
                      if r["pitch"] is not None and b["pitch"] is not None]
@@ -1126,24 +1168,34 @@ def _rises(measurement, keys, spread, candidates):
             cand["end"] = np.stack([table[(ci, n, v, cand["reach"])]["L"] for n, v in keys])
 
 
-def select_c(candidates):
+def _same_move(a, b):
+    """Mean cosine of two candidates' z moves over their notes is above 0.9."""
+    cosines = [a["z"][n] @ b["z"][n] / max(np.linalg.norm(a["z"][n]) * np.linalg.norm(b["z"][n]), 1e-12)
+               for n in a["z"]]
+    return float(np.mean(cosines)) > 0.9
+
+
+def select_rising(bank, candidates):
     """The best verified candidate per kind: specific rise times the share effects cannot imitate."""
     chosen = []
-    for k in range(len(TIMBRE_SATURATION)):
+    for k in range(len(bank.kinds)):
         ok = []
         for cand in (c for c in candidates if c["kind"] == k):
             other = np.abs(np.delete(cand["rise"], k))
-            cand["score"] = float(specific_rise(cand["rise"], k)) * cand.get("n_rel", 0.0)
+            cand["score"] = float(specific_rise(cand["rise"], k, bank.cross)) * cand.get("n_rel", 0.0)
             reasons = []
             if len(cand["curve"]) < 3:
                 reasons.append("does not keep rising")
             else:
-                if cand["rise"][k] < TIMBRE_SATURATION_MIN:
+                if cand["rise"][k] < RISING_MIN:
                     reasons.append(f"rises only {cand['rise'][k]:.2f} spreads")
-                if other.max() > cand["rise"][k]:
-                    reasons.append("another kind of timbre saturation moves further")
+                if bank is TIMBRE and other.max() > cand["rise"][k]:
+                    reasons.append(f"another kind of {bank.label} moves further")
                 if cand["effect"] < 1:
                     reasons.append("inaudible")
+                # Kinds of complexity rise together, so there only the same move twice is refused.
+                if bank is COMPLEXITY and any(_same_move(cand, c) for c in chosen):
+                    reasons.append("same move as another knob")
             cand["rejected"] = reasons
             if not reasons:
                 ok.append(cand)
@@ -1295,10 +1347,10 @@ def _record(space, measurement, cand):
                           for n in measurement.anchors],
            "trust_radius": TRUST, "range": [-1, 1], "invariants": ["pitch", "loudness"]}
     if "kind" in cand:
-        out.update(source="timbre_saturation", trust_radius=TIMBRE_SATURATION_TRUST, range=[0, 1],
-                   unit=TIMBRE_SATURATION_UNITS[cand["kind"]],
-                   timbre_saturation_moves={name: round(float(v), 4)
-                                            for name, v in zip(TIMBRE_SATURATION, cand["rise"])})
+        bank = COMPLEXITY if cand["name"] in COMPLEXITY.kinds else TIMBRE
+        out.update({"source": bank.key, "trust_radius": RISING_TRUST, "range": [0, 1],
+                    "unit": bank.units[cand["kind"]],
+                    f"{bank.key}_moves": {name: round(float(v), 4) for name, v in zip(bank.kinds, cand["rise"])}})
     for key in ("effect", "n_rel", "n_abs", "marginal", "curvature", "pitch_cents_p90", "loudness_db_p90"):
         if cand.get(key) is not None:
             out[key if key not in ("n_rel", "n_abs") else {"n_rel": "novelty", "n_abs": "novelty_jnd"}[key]] = \
@@ -1331,7 +1383,7 @@ def measure_controls(doc, family, workers=4, calibration="default"):
     space = Space(doc, family)
     if not space.K:
         raise ValueError(f"{family} has no editable coordinates")
-    spread = load_timbre_saturation_spread()
+    spread, spread_d = load_spread(TIMBRE), load_spread(COMPLEXITY)
     pool, fits = Pool(space, workers), None
     try:
         measurement = Measurement(space, pool)
@@ -1340,7 +1392,14 @@ def measure_controls(doc, family, workers=4, calibration="default"):
         b = evaluate(measurement, fits, calibration, bank_b(measurement, calibration))
         a = evaluate(measurement, fits, calibration,
                      bank_a_candidates(measurement) + novel_modes(measurement, chain))
-        c = evaluate_c(measurement, fits, spread, bank_c_candidates(measurement, spread, a))
+        c = evaluate_rising(measurement, fits, TIMBRE, spread, bank_c_candidates(measurement, spread, a))
+        # Whole Bank A moves join the search: what is novel together may also unfold together.
+        together = [sign * np.mean([x["z"][n] * x["scale"][n] for n in measurement.anchors], axis=0)
+                    for x in a if x["source"] == "novel-mode" and x["renders"] for sign in (1, -1)]
+        d = evaluate_rising(measurement, fits, COMPLEXITY, spread_d,
+                            searched_candidates(measurement, COMPLEXITY, spread_d, together))
+        loaded = pool.map([("z", np.zeros(space.K), n, JACOBIAN_VELOCITY, COMPLEXITY.key)
+                           for n in measurement.anchors])
         matrix, linear = fallback(measurement, calibration)
         linear = evaluate(measurement, fits, calibration, linear)
     finally:
@@ -1349,7 +1408,9 @@ def measure_controls(doc, family, workers=4, calibration="default"):
             fits.close()
     chosen_b = select_b(b)
     chosen_a = select_a(a)
-    chosen_c = select_c(c)
+    chosen_c = select_rising(TIMBRE, c)
+    chosen_d = select_rising(COMPLEXITY, d)
+    indicators = np.mean([r[COMPLEXITY.key] for r in loaded if r is not None], axis=0)
     for cand in select_b(linear):
         matrix[:, cand["descriptor"]] = cand["linear"]
     block = {"schema": SCHEMA, "family": family,
@@ -1358,12 +1419,16 @@ def measure_controls(doc, family, workers=4, calibration="default"):
              "anchors": list(measurement.anchors), "velocities": list(VELOCITIES),
              "jnd": JND, "banks": {"A": [_record(space, measurement, c) for c in chosen_a],
                                    "B": [_record(space, measurement, c) for c in chosen_b],
-                                   "C": [_record(space, measurement, c) for c in chosen_c]}}
+                                   "C": [_record(space, measurement, c) for c in chosen_c],
+                                   "D": [_record(space, measurement, c) for c in chosen_d]},
+             "complexity": {"schema": complexity.SCHEMA, "held_seconds": LONG_NOTE_OFF,
+                            **{name: round(float(v), 4) for name, v in zip(complexity.KINDS, indicators)}}}
     report = {"family": family, "anchors": list(measurement.anchors),
               "free_coordinates": int(measurement.free.sum()), "coordinates": space.K,
               "bank_a": [_summary(c) for c in sorted(a, key=lambda c: -c.get("n_abs", 0))],
               "bank_b": [_summary(c) for c in b],
               "bank_c": [_summary(x) for x in c],
+              "bank_d": [_summary(x) for x in d], "complexity": block["complexity"],
               "fallback": [_summary(c) for c in linear]}
     return block, matrix, report
 
@@ -1404,13 +1469,13 @@ def audition(doc, family, block, folder, note=60, sample_rate=48000):
     space = Space(doc, family)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    frames = int(1.6 * sample_rate)
-    midi = np.zeros((frames, 3), np.float32)
-    midi[:, 0], midi[:, 1] = 440.0 * 2 ** ((note - 69) / 12), 0.8
-    midi[:int(1.0 * sample_rate), 2] = 1.0
     spans = np.array([space.span(c) for c in space.coords])
     written = []
     for bank, records in block["banks"].items():
+        held, seconds = (LONG_NOTE_OFF, LONG_SECONDS) if bank == "D" else (1.0, 1.6)
+        midi = np.zeros((int(seconds * sample_rate), 3), np.float32)
+        midi[:, 0], midi[:, 1] = 440.0 * 2 ** ((note - 69) / 12), 0.8
+        midi[:int(held * sample_rate), 2] = 1.0
         for number, record in enumerate(records, 1):
             z = np.array(record["directions"][int(np.argmin([abs(a - note) for a in record["anchors"]]))]) / spans
             parts = []
@@ -1439,9 +1504,10 @@ def main(argv=None):
     rep.add_argument("--audition", type=Path, help="also write one WAV per chosen knob into this folder")
     args = parser.parse_args(argv)
     if args.command == "calibrate":
-        calibration, spread = calibrate()
-        data = dict(calibration.to_json(), timbre_saturation_spread={
-            name: round(float(v), 6) for name, v in zip(TIMBRE_SATURATION, spread)})
+        calibration, spreads = calibrate()
+        data = dict(calibration.to_json(), **{f"{bank.key}_spread": {
+            name: round(float(v), 6) for name, v in zip(bank.kinds, spreads[bank.key])}
+            for bank in (TIMBRE, COMPLEXITY)})
         args.out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {args.out}")
         return 0
@@ -1460,8 +1526,9 @@ def main(argv=None):
                   **{k: row.get(k) for k in ("name", "effect", "n_rel", "n_abs", "curvature", "pitch_cents_p90",
                                               "loudness_db_p90", "rejected")})
               if "effect" in row else f"A {row['name']} not rendered")
-    for row in report["bank_c"]:
-        print(f"C {row['name']:14s} {row['source'][:40]:40s} e={row.get('effect', 0):6.1f} "
+    print("complexity", report["complexity"])
+    for letter, row in [("C", r) for r in report["bank_c"]] + [("D", r) for r in report["bank_d"]]:
+        print(f"{letter} {row['name']:14s} {row['source'][:40]:40s} e={row.get('effect', 0):6.1f} "
               f"Nrel={row.get('n_rel', 0):.2f} rise={np.round(row['curve'][-1], 2).tolist()} "
               f"reach={row['reach']} {row.get('rejected')}")
     for row in report["bank_b"] + report["fallback"]:

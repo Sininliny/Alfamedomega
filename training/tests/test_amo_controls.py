@@ -7,7 +7,7 @@ from unittest import mock
 
 import numpy as np
 
-from training.amo import controls, wave_features as wf
+from training.amo import complexity, controls, wave_features as wf
 from training.amo.corpus import prepare
 
 try:
@@ -161,10 +161,21 @@ class Selection(unittest.TestCase):
             return {"kind": 0, "rise": rise, "curve": np.outer([0, 0.5, 1], rise), "effect": 5.0, "n_rel": n_rel}
         easy, novel = cand([1.0, 0, 0, 0], 0.1), cand([0.8, 0, 0, 0], 0.7)
         vague = cand([1.0, 1.5, 0, 0], 0.9)
-        chosen = controls.select_c([easy, novel, vague])
+        chosen = controls.select_rising(controls.TIMBRE, [easy, novel, vague])
         self.assertEqual(len(chosen), 1)
         self.assertIs(chosen[0], novel)
         self.assertIn("another kind of timbre saturation moves further", vague["rejected"])
+
+    def test_bank_d_lets_kinds_rise_together_but_not_twice_the_same_move(self):
+        def cand(kind, rise, z):
+            rise = np.array(rise, float)
+            return {"kind": kind, "rise": rise, "curve": np.outer([0, 0.5, 1], rise), "effect": 5.0, "n_rel": 0.5,
+                    "z": {60: np.array(z, float)}}
+        length, states = cand(0, [1.0, 2.0, 0, 0], [1, 0]), cand(1, [1.0, 2.0, 0, 0], [1, 0.1])
+        turns = cand(3, [0.2, 0.2, 0, 1.0], [0, 1])
+        chosen = controls.select_rising(controls.COMPLEXITY, [length, states, turns])
+        self.assertEqual([c["kind"] for c in chosen], [0, 3])
+        self.assertEqual(states["rejected"], ["same move as another knob"])
 
     def test_one_sided_scale_uses_only_the_bound_ahead(self):
         bounds = np.array([[-0.01, 0.5], [-0.5, 0.01]])
@@ -248,6 +259,8 @@ class EndToEnd(unittest.TestCase):
                     if delta:
                         self.assertGreaterEqual(end, c["min"] - 1e-4 * (c["max"] - c["min"]))
                         self.assertLessEqual(end, c["max"] + 1e-4 * (c["max"] - c["min"]))
+        self.assertEqual(set(block["complexity"]), {"schema", "held_seconds", *complexity.KINDS})
+        self.assertLessEqual(len(block["banks"]["D"]), len(complexity.KINDS))
         preset = wav_to_preset.make_preset(mono, "fm", voices=4)
         before = list(preset["tensors"]["parameters"]["values"])
         stored = preset["budget"]["stored_tensor_elements"]
