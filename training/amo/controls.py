@@ -25,6 +25,9 @@ Bank C "timbre saturation" (not the SATURATION effect, which is drive): one-side
     and is cut where rendering stops showing it rise.
 Bank D "complexity": built the same way, for how much the timbre keeps doing something new
     during a long held note: change_length, states, independence, turns (complexity.py).
+    Held sounds hardly move by themselves, so these knobs turn up slow oscillators that the
+    preset carries at zero depth (modulators.py); attach() also writes them as X controls,
+    which the plugin can turn today.
 
 Notation: z is a per-coordinate normalised position, (u - u0) / (u_max - u_min), where u is
 the value (linear) or its logarithm (log coordinates). G_a = J_a^T J_a + lambda I is the
@@ -42,14 +45,17 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 import copy
 from dataclasses import dataclass
+import itertools
 import json
 import math
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
 from . import complexity
+from . import modulators as slow
 from . import perceptual
 from . import wave_features as wf
 
@@ -148,7 +154,7 @@ def weight_name(doc, metadata, tensor, index):
 class Space:
     """Editable coordinates of a monophonic construction of corpus family `family`."""
 
-    def __init__(self, doc, family):
+    def __init__(self, doc, family, modulators=()):
         prepare = _lib()
         _, bounds, editable, metadata = prepare.make_document(family, np.full(64, 0.5))
         names = {m["index"]: m for m in metadata}
@@ -169,6 +175,11 @@ class Space:
             log = lo > 0 and 4 <= hi / lo <= 1e4 and value > 0
             self.coords.append({"tensor": tensor, "index": index, "min": lo, "max": hi, "value": value,
                                 "log": log, "name": name})
+        # Depths start at their lower bound, so banks A, B and C leave them alone (no room).
+        self.modulators = np.arange(len(self.coords), len(self.coords) + len(modulators))
+        for m in modulators:
+            self.coords.append({"tensor": "parameters", "index": m["index"], "min": 0.0, "max": 1.0, "value": 0.0,
+                                "log": False, "name": f"{m['group']} {m['hz']:g} Hz depth"})
         self.K = len(self.coords)
 
     def _u(self, c, v):
@@ -256,8 +267,8 @@ def pitch_cents(audio, note):
     return float(1200 * math.log2((bins[k] + shift * (bins[1] - bins[0])) / f))
 
 
-def loudness_db(audio):
-    x = audio[:int((NOTE_OFF + 0.2) * SR)]
+def loudness_db(audio, note_off=None):
+    x = audio[:int(((note_off or NOTE_OFF) + 0.2) * SR)]
     return float(10 * math.log10(np.mean(x ** 2) + 1e-12))
 
 
@@ -352,15 +363,15 @@ def path_features(audio):
 _WORKER = {}
 
 
-def _init(doc, family):
-    _WORKER["space"] = Space(doc, family)
+def _init(space):
+    _WORKER["space"] = space
 
 
 def _task(job):
     """job: (kind, payload, note, velocity, phi) -> measurement or None if it does not render.
 
     phi: True for everything; the key of a Rising bank for its kinds, pitch and loudness only.
-    Complexity is measured on the long held note.
+    Complexity is measured on the long held note, with its log bands.
     """
     kind, payload, note, velocity, phi = job
     space = _WORKER["space"]
@@ -369,10 +380,12 @@ def _task(job):
         audio = render(doc, note, velocity, *((LONG_SECONDS, LONG_NOTE_OFF) if phi == COMPLEXITY.key else ()))
     except ValueError:
         return None
-    if phi in (TIMBRE.key, COMPLEXITY.key):
-        kinds = timbre_saturation(audio, note) if phi == TIMBRE.key else complexity.measure(audio, SR)
-        return {phi: kinds, "pitch": pitch_cents(audio, note),
-                "loudness": loudness_db(audio)}
+    if phi == TIMBRE.key:
+        return {phi: timbre_saturation(audio, note), "pitch": pitch_cents(audio, note), "loudness": loudness_db(audio)}
+    if phi == COMPLEXITY.key:
+        result = {phi: complexity.measure(audio, SR), "pitch": pitch_cents(audio, note),
+                  "loudness": loudness_db(audio, LONG_NOTE_OFF), "L": log_bands(audio)}
+        return result if np.any(payload) else dict(result, audio=audio)
     result = measure(audio, note, phi)
     if kind == "z" and payload is not None and not np.any(payload):
         result["audio"] = audio
@@ -382,10 +395,10 @@ def _task(job):
 class Pool:
     def __init__(self, space, workers):
         self.space = space
-        self.executor = (ProcessPoolExecutor(workers, initializer=_init, initargs=(space.doc, space.family))
+        self.executor = (ProcessPoolExecutor(workers, initializer=_init, initargs=(space,))
                          if workers > 1 else None)
         if self.executor is None:
-            _init(space.doc, space.family)
+            _init(space)
 
     def map(self, jobs):
         if self.executor is None:
@@ -605,9 +618,9 @@ def _octave_layer(L, direction):
     return np.logaddexp(L, moved)
 
 
-def _hold(L):
+def _hold(L, note_off):
     """A sampler's sustain loop: from just before note-off the last held frames go on."""
-    stop = int((NOTE_OFF - 0.05) * SR / (NOVELTY_FFT // 4))
+    stop = int((note_off - 0.05) * SR / (NOVELTY_FFT // 4))
     out = L.copy()
     out[stop:] = L[max(stop - 4, 0):stop].mean(0)
     return out
@@ -630,7 +643,9 @@ class EffectsChain:
     floor, 1 at the loudest band frame), so a uniform 1 dB change is D = 1 dB = JND.
     """
 
-    def __init__(self, measurement):
+    def __init__(self, measurement, note_off=None):
+        self.note_off = note_off or NOTE_OFF
+        self.base = measurement.base
         self.keys = sorted(measurement.base)
         self.raw0 = np.stack([measurement.base[k]["L"] for k in self.keys])
         self.floor = np.log(np.array([measurement.floor[k] for k in self.keys]))[:, None, None]
@@ -660,7 +675,7 @@ class EffectsChain:
         if setting["stretch"] != 1.0:
             X = np.stack([_stretch(L, setting["stretch"]) for L in X])
         if setting["hold"]:
-            X = np.stack([_hold(L) for L in X])
+            X = np.stack([_hold(L, self.note_off) for L in X])
         return X
 
     def floored(self, raw):
@@ -993,7 +1008,14 @@ def specific_rise(rise, k, cross=TIMBRE.cross):
     return rise[..., k] - cross * np.abs(np.delete(rise, k, axis=-1)).mean(-1)
 
 
-def search_rising(measurement, bank, spread, extra=()):
+def _depths_only(space, moves):
+    """Whether the z moves turn nothing but modulator depths. Those reach no pitch parameter, so
+    pitch holds by construction, while the peak a deep FM spectrum is read at may still jump."""
+    rest = np.setdiff1d(np.arange(space.K), space.modulators)
+    return not any(np.any(z[rest]) for z in moves)
+
+
+def search_rising(measurement, bank, spread, extra=(), moves=None):
     """One full-range direction per kind, found on renders instead of gradients.
 
     The kinds bend along long moves (a partial that leaves one harmonic nears the next), so a
@@ -1001,13 +1023,14 @@ def search_rising(measurement, bank, spread, extra=()):
     coordinate, and every whole z move in `extra`, is tried at its far positions; those that
     raise kind k specifically are then added one at a time, best first, and kept only if the
     combination scores higher. Pitch and loudness past their tolerance cost score. One z for
-    all notes, judged on two of them.
+    all notes, judged on two of them. `moves` replaces the coordinate moves.
     """
     space, pool = measurement.space, measurement.pool
     notes = [measurement.anchors[i] for i in sorted({len(measurement.anchors) // 4,
                                                      3 * (len(measurement.anchors) - 1) // 4})]
     bounds = np.clip(space.z_bounds(), -RISING_TRUST, RISING_TRUST)
     K, kinds = space.K, range(len(bank.kinds))
+    steady = moves is not None and _depths_only(space, moves)
 
     def scores(points):
         jobs = [("z", z, n, JACOBIAN_VELOCITY, bank.key) for z in points for n in notes]
@@ -1022,14 +1045,14 @@ def search_rising(measurement, bank, spread, extra=()):
             cost = 0.0                        # of the worst note, in tolerances past the first
             for r, b in zip(rows, base):
                 cost = max(cost, abs(r["loudness"] - b["loudness"]) / LOUDNESS_TOLERANCE - 1)
-                if r["pitch"] is not None and b["pitch"] is not None:
+                if not steady and r["pitch"] is not None and b["pitch"] is not None:
                     cost = max(cost, abs(r["pitch"] - b["pitch"]) / PITCH_TOLERANCE - 1)
             out[i] = [float(specific_rise(rise, k, bank.cross)) - 0.5 * cost for k in kinds]
         return out
 
     base = pool.map([("z", np.zeros(K), n, JACOBIAN_VELOCITY, bank.key) for n in notes])
-    singles = []
-    for i in np.flatnonzero(measurement.free):
+    singles = list(moves or ())
+    for i in np.flatnonzero(measurement.free) if moves is None else ():
         for side in (0, 1):
             for f in (0.5, 1.0):
                 if abs(f * bounds[i, side]) > 1e-6:
@@ -1055,12 +1078,29 @@ def search_rising(measurement, bank, spread, extra=()):
     return {k: z for k, (z, value) in best.items() if value > 0}
 
 
-def searched_candidates(measurement, bank, spread, extra=()):
+def searched_candidates(measurement, bank, spread, extra=(), moves=None):
     """search_rising's directions as candidates; all there is for Bank D, whose kinds count states
     and so have no useful gradient."""
     return [{"name": bank.kinds[k], "kind": k, "source": "search", "z": {n: z for n in measurement.anchors},
              "scale": {n: 1.0 for n in measurement.anchors}}
-            for k, z in search_rising(measurement, bank, spread, extra).items()]
+            for k, z in search_rising(measurement, bank, spread, extra, moves).items()]
+
+
+def modulator_candidates(measurement, spread):
+    """Bank D over the depths of the slow oscillators: each group, their sums, and what the search adds."""
+    space = measurement.space
+    groups = {}
+    for i in space.modulators:
+        groups.setdefault(space.coords[i]["name"].split(" ")[0], np.zeros(space.K))[i] = 1.0
+    names = list(groups)
+    moves = {" + ".join(names[j] for j in range(len(names)) if mask >> j & 1):
+             sum(groups[names[j]] for j in range(len(names)) if mask >> j & 1) for mask in range(1, 2 ** len(names))}
+    alone = [f * np.eye(space.K)[i] for i in space.modulators for f in (0.5, 1.0)]
+    out = searched_candidates(measurement, COMPLEXITY, spread, moves=alone + [f * z for z in moves.values()
+                                                                              for f in (0.5, 1.0)])
+    return out + [{"name": kind, "kind": k, "source": name, "z": {n: z for n in measurement.anchors},
+                   "scale": {n: 1.0 for n in measurement.anchors}}
+                  for k, kind in enumerate(COMPLEXITY.kinds) for name, z in moves.items()]
 
 
 def bank_c_candidates(measurement, spread, others=()):
@@ -1118,33 +1158,37 @@ def evaluate_rising(measurement, fits, bank, spread, candidates):
     is rescaled so that 1 is that point. A knob cut at the first grid point is measured once
     more on its shortened range, so that its rise is known inside it.
     """
-    _rises(measurement, fits.chain.keys, bank, spread, candidates)
+    _rises(measurement, fits.chain, bank, spread, candidates)
     short = [c for c in candidates if c["reach"] == RISING_GRID[0]]
-    _rises(measurement, fits.chain.keys, bank, spread, short)
+    _rises(measurement, fits.chain, bank, spread, short)
     moved = [c for c in candidates if c["reach"] > 0]
-    for cand, (fit, base, setting, _) in zip(moved, fits.map([c.pop("end") for c in moved])):
+    ends = {}
+    for cand in moved:                        # several kinds may try the same move
+        cand["at"] = b"".join((cand["z"][n] * cand["scale"][n]).tobytes() for n in measurement.anchors)
+        ends.setdefault(cand["at"], cand.pop("end"))
+    fitted = dict(zip(ends, fits.map(list(ends.values()))))
+    for cand in moved:
+        fit, base, setting, _ = fitted[cand.pop("at")]
         cand.update(effect=base / JND, n_rel=fit / max(base, 1e-12), n_abs=fit / JND, chain=setting)
     return candidates
 
 
-def _rises(measurement, keys, bank, spread, candidates):
+def _rises(measurement, chain, bank, spread, candidates):
     """Fill reach, curve, rise and the band levels at the knob's end; rescale to the reach."""
-    pool = measurement.pool
-    layout = [(ci, n, v, c) for ci in range(len(candidates)) for n, v in keys for c in RISING_GRID]
-    moves = [c * candidates[ci]["z"][n] * candidates[ci]["scale"][n] for ci, n, v, c in layout]
-    table = dict(zip(layout, pool.map([("z", z, n, v, False) for z, (ci, n, v, c) in zip(moves, layout)])))
-    base = [measurement.base[key] for key in keys]
-    if bank is not TIMBRE:                    # its kinds come from renders of their own
-        zero = np.zeros(measurement.space.K)
-        own = pool.map([("z", z, n, v, bank.key) for z, (ci, n, v, c) in zip(moves, layout)]
-                       + [("z", zero, n, v, bank.key) for n, v in keys])
-        if any(b is None for b in own[len(layout):]):
-            raise ValueError(f"the construction does not render the {bank.label} note")
-        for key, row in zip(layout, own):
-            table[key] = None if row is None or table[key] is None else dict(table[key], **{bank.key: row[bank.key]})
-        base = [dict(b, **{bank.key: row[bank.key]}) for b, row in zip(base, own[len(layout):])]
+    keys, base = chain.keys, [chain.base[key] for key in chain.keys]
+    layout, jobs = {}, {}
+    for ci, cand in enumerate(candidates):
+        for n, v in keys:
+            for c in RISING_GRID:
+                z = c * cand["z"][n] * cand["scale"][n]
+                layout[(ci, n, v, c)] = (z.tobytes(), n, v)
+                # The long held note carries everything Bank D needs; Bank C needs the full measurement.
+                jobs[layout[(ci, n, v, c)]] = ("z", z, n, v, bank.key if bank is COMPLEXITY else False)
+    results = dict(zip(jobs, measurement.pool.map(list(jobs.values()))))
+    table = {key: results[job] for key, job in layout.items()}
     for ci, cand in enumerate(candidates):
         k = cand["kind"]
+        steady = _depths_only(measurement.space, cand["z"].values())
         cand["reach"], last, curve = 0.0, 0.0, [np.zeros(len(bank.kinds))]
         for c in RISING_GRID:
             rows = [table[(ci, n, v, c)] for n, v in keys]
@@ -1154,8 +1198,10 @@ def _rises(measurement, keys, bank, spread, candidates):
             loud = np.percentile([abs(r["loudness"] - b["loudness"]) for r, b in zip(rows, base)], 90)
             pitch = [abs(r["pitch"] - b["pitch"]) for r, b in zip(rows, base)
                      if r["pitch"] is not None and b["pitch"] is not None]
-            if (rise[:, k].mean() <= last or np.mean(rise[:, k] > 0) < CONSISTENCY or loud > LOUDNESS_LIMIT
-                    or (pitch and np.percentile(pitch, 90) > PITCH_LIMIT)):
+            # A complexity count may not have moved yet on the least sensitive notes: it must not fall.
+            up = rise[:, k] >= 0 if bank is COMPLEXITY and c < RISING_GRID[-1] else rise[:, k] > 0
+            if (rise[:, k].mean() <= last or np.mean(up) < CONSISTENCY or loud > LOUDNESS_LIMIT
+                    or (not steady and pitch and np.percentile(pitch, 90) > PITCH_LIMIT)):
                 break
             last = float(rise[:, k].mean())
             curve.append(rise.mean(0))
@@ -1176,8 +1222,11 @@ def _same_move(a, b):
 
 
 def select_rising(bank, candidates):
-    """The best verified candidate per kind: specific rise times the share effects cannot imitate."""
-    chosen = []
+    """The best verified candidate per kind: specific rise times the share effects cannot imitate.
+
+    Bank D assigns different moves to its kinds instead, see _distinct.
+    """
+    chosen, verified = [], []
     for k in range(len(bank.kinds)):
         ok = []
         for cand in (c for c in candidates if c["kind"] == k):
@@ -1189,23 +1238,56 @@ def select_rising(bank, candidates):
             else:
                 if cand["rise"][k] < RISING_MIN:
                     reasons.append(f"rises only {cand['rise'][k]:.2f} spreads")
+                # Kinds of complexity rise together; _distinct shares the moves out instead.
                 if bank is TIMBRE and other.max() > cand["rise"][k]:
                     reasons.append(f"another kind of {bank.label} moves further")
                 if cand["effect"] < 1:
                     reasons.append("inaudible")
-                # Kinds of complexity rise together, so there only the same move twice is refused.
-                if bank is COMPLEXITY and any(_same_move(cand, c) for c in chosen):
-                    reasons.append("same move as another knob")
             cand["rejected"] = reasons
             if not reasons:
                 ok.append(cand)
-        if ok:
+        if bank is COMPLEXITY:
+            verified.extend(ok)
+        elif ok:
             best = max(ok, key=lambda c: c["score"])
             for cand in ok:
                 if cand is not best:
                     cand["rejected"] = ["a better direction for this kind"]
             chosen.append(best)
-    return chosen
+    return _distinct(verified, len(bank.kinds)) if bank is COMPLEXITY else chosen
+
+
+def _distinct(candidates, count, keep=6):
+    """One different move per kind of complexity, each the one most characteristic of its kind.
+
+    A move's share of kind j is its rise over the largest any candidate reaches. A knob for
+    kind k needs at least 0.6 of that and scores share_k minus the mean share of the others;
+    the assignment with the most knobs, then the highest total, wins.
+    """
+    if not candidates:
+        return []
+    top = np.maximum(np.max([c["rise"] for c in candidates], axis=0), 1e-12)
+    options = []
+    for k in range(count):
+        mine = []
+        for cand in (c for c in candidates if c["kind"] == k):
+            share = np.clip(cand["rise"] / top, 0, None)
+            cand["score"] = float(share[k] - np.delete(share, k).mean())
+            if share[k] >= 0.6:
+                mine.append(cand)
+        options.append(sorted(mine, key=lambda c: -c["score"])[:keep] + [None])
+    best, value = [], (0, -math.inf)
+    for pick in itertools.product(*options):
+        knobs = [c for c in pick if c is not None]
+        if any(_same_move(a, b) for a, b in itertools.combinations(knobs, 2)):
+            continue
+        total = (len(knobs), sum(c["score"] for c in knobs))
+        if total > value:
+            best, value = knobs, total
+    for cand in candidates:
+        if not any(cand is c for c in best):
+            cand["rejected"] = ["a more characteristic move for this kind, or taken by another kind"]
+    return best
 
 
 def select_b(candidates):
@@ -1373,18 +1455,25 @@ def _summary(cand):
     return out
 
 
-def measure_controls(doc, family, workers=4, calibration="default"):
+def with_modulators(doc, family):
+    """(construction with slow oscillators at zero depth, their depth parameters); same sound."""
+    _, bounds, _, metadata = _lib().make_document(family, np.full(64, 0.5))
+    return slow.add_modulators(doc, metadata, bounds)
+
+
+def measure_controls(doc, family, workers=4, calibration="default", modulators=()):
     """Measure the banks for monophonic construction `doc` of corpus family `family`.
 
+    `doc, modulators` may come from with_modulators; Bank D then turns those depths.
     Returns (controls block, fallback matrix [P_mono, 8], report).
     """
     if calibration == "default":
         calibration = load_calibration()
-    space = Space(doc, family)
+    space = Space(doc, family, modulators)
     if not space.K:
         raise ValueError(f"{family} has no editable coordinates")
     spread, spread_d = load_spread(TIMBRE), load_spread(COMPLEXITY)
-    pool, fits = Pool(space, workers), None
+    pool, fits, long_fits = Pool(space, workers), None, None
     try:
         measurement = Measurement(space, pool)
         chain = EffectsChain(measurement)
@@ -1393,24 +1482,34 @@ def measure_controls(doc, family, workers=4, calibration="default"):
         a = evaluate(measurement, fits, calibration,
                      bank_a_candidates(measurement) + novel_modes(measurement, chain))
         c = evaluate_rising(measurement, fits, TIMBRE, spread, bank_c_candidates(measurement, spread, a))
-        # Whole Bank A moves join the search: what is novel together may also unfold together.
-        together = [sign * np.mean([x["z"][n] * x["scale"][n] for n in measurement.anchors], axis=0)
-                    for x in a if x["source"] == "novel-mode" and x["renders"] for sign in (1, -1)]
-        d = evaluate_rising(measurement, fits, COMPLEXITY, spread_d,
-                            searched_candidates(measurement, COMPLEXITY, spread_d, together))
-        loaded = pool.map([("z", np.zeros(space.K), n, JACOBIAN_VELOCITY, COMPLEXITY.key)
-                           for n in measurement.anchors])
+        zero = np.zeros(space.K)
+        keys = [(n, v) for n in measurement.anchors for v in VELOCITIES]
+        held = pool.map([("z", zero, n, v, COMPLEXITY.key) for n, v in keys])
+        if any(r is None for r in held):
+            raise ValueError("the construction does not render a long note")
+        long_note = SimpleNamespace(base=dict(zip(keys, held)),
+                                    floor={key: band_floor(r["audio"]) for key, r in zip(keys, held)})
+        long_fits = FitPool(EffectsChain(long_note, LONG_NOTE_OFF), workers)
+        if modulators:
+            candidates = modulator_candidates(measurement, spread_d)
+        else:
+            # Whole Bank A moves join the search: what is novel together may also unfold together.
+            together = [sign * np.mean([x["z"][n] * x["scale"][n] for n in measurement.anchors], axis=0)
+                        for x in a if x["source"] == "novel-mode" and x["renders"] for sign in (1, -1)]
+            candidates = searched_candidates(measurement, COMPLEXITY, spread_d, together)
+        d = evaluate_rising(measurement, long_fits, COMPLEXITY, spread_d, candidates)
         matrix, linear = fallback(measurement, calibration)
         linear = evaluate(measurement, fits, calibration, linear)
     finally:
         pool.close()
-        if fits is not None:
-            fits.close()
+        for each in (fits, long_fits):
+            if each is not None:
+                each.close()
     chosen_b = select_b(b)
     chosen_a = select_a(a)
     chosen_c = select_rising(TIMBRE, c)
     chosen_d = select_rising(COMPLEXITY, d)
-    indicators = np.mean([r[COMPLEXITY.key] for r in loaded if r is not None], axis=0)
+    indicators = np.mean([r[COMPLEXITY.key] for r in held], axis=0)
     for cand in select_b(linear):
         matrix[:, cand["descriptor"]] = cand["linear"]
     block = {"schema": SCHEMA, "family": family,
@@ -1448,6 +1547,12 @@ def attach(preset, mono, block, matrix, voices, stride_parameters):
         budget = preset.setdefault("budget", {})
         if "stored_tensor_elements" in budget:
             budget["stored_tensor_elements"] += P * 8
+    knobs = _x_controls(block, voices, P)
+    if knobs:
+        preset["control_layers"] = knobs
+        if "stored_tensor_elements" in preset.setdefault("budget", {}):
+            preset["budget"]["stored_tensor_elements"] += sum(
+                len(layer["values"]) + len(layer["matrix"]["values"]) for layer in knobs)
     metadata = []
     names = {c["index"]: c for c in block["coordinates"] if c["tensor"] == "parameters"}
     for v in range(voices):
@@ -1461,12 +1566,42 @@ def attach(preset, mono, block, matrix, voices, stride_parameters):
     return preset
 
 
-def audition(doc, family, block, folder, note=60, sample_rate=48000):
+def _x_controls(block, voices, P):
+    """Bank D knobs that only turn modulator depths, as X control layers the plugin plays.
+
+    First layer: the knobs, 0 (the loaded sound) to 1. Second layer: the depths, whose range
+    keeps their sum valid when several knobs turn up the same oscillator. [] without such knobs.
+    """
+    records, used = [], set()
+    for record in block["banks"]["D"]:
+        first = record["directions"][0]
+        moved = [i for i, delta in enumerate(first) if delta]
+        coordinates = [block["coordinates"][i] for i in moved]
+        if all(c["name"].endswith(" depth") and c["tensor"] == "parameters" for c in coordinates) \
+                and all(d == first for d in record["directions"]):
+            records.append((record["name"], first))
+            used.update(moved)
+    if not records:
+        return []
+    depths = sorted(used)
+    turn = np.array([[direction[i] for _, direction in records] for i in depths])
+    spread = np.zeros((P, len(depths)))
+    for k, i in enumerate(depths):
+        spread[block["coordinates"][i]["index"] + P // voices * np.arange(voices), k] = 1.0
+
+    def layer(matrix):
+        return {"values": [0.0] * matrix.shape[1], "ranges": [[0.0, 1.0]] * matrix.shape[1],
+                "matrix": {"axes": ["destination", "source"], "shape": list(matrix.shape),
+                           "values": [round(float(x), 7) for x in matrix.ravel()]}}
+    return [dict(layer(turn), labels=[name.replace("_", " ").capitalize() for name, _ in records]), layer(spread)]
+
+
+def audition(doc, family, block, folder, note=60, sample_rate=48000, modulators=()):
     """One WAV per knob: note `note` at four knob positions, bipolar -1, 0, .5, 1, one-sided 0, 1/3, 2/3, 1."""
     from scipy.io import wavfile
     from .native import NativeRuntime
     prepare = _lib()
-    space = Space(doc, family)
+    space = Space(doc, family, modulators)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     spans = np.array([space.span(c) for c in space.coords])
@@ -1513,11 +1648,12 @@ def main(argv=None):
         return 0
     prepare = _lib()
     doc, *_ = prepare.make_document(args.family, np.random.default_rng(args.seed).random(64))
-    block, matrix, report = measure_controls(doc, args.family, args.workers)
+    doc, modulators = with_modulators(doc, args.family)
+    block, matrix, report = measure_controls(doc, args.family, args.workers, modulators=modulators)
     text = json.dumps({"report": report, "controls": block, "fallback_columns": [
         wf.DESCRIPTORS[k] for k in range(8) if np.any(matrix[:, k])]}, indent=1, default=float)
     if args.audition:
-        audition(doc, args.family, block, args.audition)
+        audition(doc, args.family, block, args.audition, modulators=modulators)
     if args.out:
         args.out.write_text(text, encoding="utf-8")
     for row in report["bank_a"]:

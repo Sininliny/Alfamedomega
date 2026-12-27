@@ -12,7 +12,9 @@
 #include <complex>
 #include <nlohmann/json.hpp>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -483,6 +485,59 @@ TEST_CASE("Indexed X host controls never implicitly populate the preference tens
     CHECK(changed.failures.load() == 0);
 }
 
+TEST_CASE("Complexity X controls of an imported sound start silent and move a held note",
+          "[tensor-host][product]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    // Written by wav_to_preset.py: slow oscillators at depth 0, turned up by X controls.
+    const auto text = juce::File(juce::String(ALFA_SOURCE_DIR))
+                          .getChildFile("src/tensor_plugin/tests/data/wav-import/sine_fm_complexity.amo.json")
+                          .loadFileAsString();
+    auto still = JSON::parse(text.toStdString());
+    const auto knobs = static_cast<int>(still.at("control_layers")[0].at("values").size());
+    REQUIRE(knobs >= 1);
+    still.erase("control_layers");
+    // One held note, one second at 48 kHz, with the first `turned` knobs all the way up.
+    const auto play = [](const juce::String& document, int turned)
+    {
+        Processor processor;
+        processor.prepareToPlay(48000, 480);
+        juce::String error;
+        const bool loaded = processor.loadJSON(document, error);
+        INFO(error.toStdString());
+        REQUIRE(loaded);
+        for (int knob = 0; knob < turned; ++knob)
+            processor.setParameterValue("x" + juce::String(knob), 1);
+        juce::AudioBuffer<float> audio(2, 480);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, .8f), 0);
+        std::vector<float> samples;
+        for (int block = 0; block < 100; ++block)
+        {
+            audio.clear();
+            render(processor, audio, midi);
+            samples.insert(samples.end(), audio.getReadPointer(0), audio.getReadPointer(0) + 480);
+        }
+        CHECK(processor.failures.load() == 0);
+        return samples;
+    };
+    const auto original = play(juce::String(still.dump()), 0);
+    const auto power = [](const std::vector<float>& samples)
+    {
+        return std::inner_product(samples.begin(), samples.end(), samples.begin(), 0.);
+    };
+    REQUIRE(power(original) > 1e-3);
+    CHECK(play(text, 0) == original);
+    for (int turned : {1, knobs}) // all knobs together share oscillators; their depths stay in range
+    {
+        auto moved = play(text, turned);
+        CHECK(power(moved) < 4 * power(original));
+        for (std::size_t i = 0; i < moved.size(); ++i)
+            moved[i] -= original[i];
+        CHECK(power(moved) > .01 * power(original));
+    }
+}
+
 TEST_CASE("Wave feature knobs drive the linear fallback matrix of a sound without a compiler model",
           "[tensor-host][product]")
 {
@@ -803,7 +858,8 @@ TEST_CASE("Play shows mapped wave knobs and Debug keeps all eight host controls"
     processor.prepareToPlay(48000, 128);
     const auto find = [](juce::Component& root, const juce::String& id)
     {
-        std::function<juce::Component*(juce::Component&)> search = [&](juce::Component& parent) -> juce::Component*
+        std::function<juce::Component*(juce::Component&)> search =
+            [&](juce::Component& parent) -> juce::Component*
         {
             for (auto* child : parent.getChildren())
             {
@@ -861,8 +917,8 @@ TEST_CASE("Play shows mapped wave knobs and Debug keeps all eight host controls"
         CHECK(processor.programRevision.load() == revision);
         for (int i = 0; i < 8; ++i)
         {
-            auto* knob = dynamic_cast<alfa::tensorhost::ParameterKnob*>(
-                find(*console, "wave.wf" + juce::String(i)));
+            auto* knob =
+                dynamic_cast<alfa::tensorhost::ParameterKnob*>(find(*console, "wave.wf" + juce::String(i)));
             REQUIRE(knob != nullptr);
             CHECK(shown(knob));
             CHECK(knob->control().getMinimum() == Catch::Approx(-1));

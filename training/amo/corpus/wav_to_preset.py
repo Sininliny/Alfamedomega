@@ -171,10 +171,17 @@ def check_voice(mono, poly, sr=24000, seconds=1.0):
 
 
 def add_controls(preset, mono, family, workers=4):
-    """Measure Bank A (novel) and Bank B (controllable) knobs and write them into ``preset``."""
+    """Measure the control banks and write them, and the slow oscillators they turn, into ``preset``."""
     from training.amo import controls
-    block, matrix, report = controls.measure_controls(mono, family, workers)
-    controls.attach(preset, mono, block, matrix, preset["performance"]["voice_capacity"],
+    voices = preset["performance"]["voice_capacity"]
+    gain = preset["outputMix"][0][2] / mono["outputMix"][0][2]
+    mono, modulators = controls.with_modulators(mono, family)
+    if modulators:                            # same sound: every depth is 0
+        moving = polyphonic(mono, voices, gain)
+        for key in ("tensors", "instances", "projections", "parameter_locks", "outputMix", "budget"):
+            preset[key] = moving[key]
+    block, matrix, report = controls.measure_controls(mono, family, workers, modulators=modulators)
+    controls.attach(preset, mono, block, matrix, voices,
                     len(mono["tensors"]["parameters"]["values"]))
     with NativeRuntime(preset, 48000.0, prepare.LIB):
         pass  # still a valid program with the added blocks
