@@ -164,7 +164,7 @@ class Selection(unittest.TestCase):
         chosen = controls.select_c([easy, novel, vague])
         self.assertEqual(len(chosen), 1)
         self.assertIs(chosen[0], novel)
-        self.assertIn("another kind of complexity moves further", vague["rejected"])
+        self.assertIn("another kind of timbre saturation moves further", vague["rejected"])
 
     def test_one_sided_scale_uses_only_the_bound_ahead(self):
         bounds = np.array([[-0.01, 0.5], [-0.5, 0.01]])
@@ -173,7 +173,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(controls.one_sided_scale(np.zeros(2), bounds), 0.0)
 
 
-class Complexity(unittest.TestCase):
+class TimbreSaturation(unittest.TestCase):
     def sound(self, ratios, note=57, decay=None, tremolo=0.0):
         t = np.arange(int(controls.SECONDS * controls.SR)) / controls.SR
         f = 440 * 2 ** ((note - 69) / 12)
@@ -183,21 +183,22 @@ class Complexity(unittest.TestCase):
         return np.stack([x, x], 1)
 
     def test_each_kind_rises_with_its_own_cause(self):
-        base = controls.complexity(self.sound([1, 2, 3]), 57)
-        k = {name: i for i, name in enumerate(controls.COMPLEXITY)}
-        self.assertGreater(controls.complexity(self.sound([1, 2, 3, 5, 7, 9]), 57)[k["density"]],
+        base = controls.timbre_saturation(self.sound([1, 2, 3]), 57)
+        k = {name: i for i, name in enumerate(controls.TIMBRE_SATURATION)}
+        self.assertGreater(controls.timbre_saturation(self.sound([1, 2, 3, 5, 7, 9]), 57)[k["density"]],
                            base[k["density"]] + 0.5)
-        self.assertGreater(controls.complexity(self.sound([1, 2.3, 3.4]), 57)[k["inharmonicity"]],
+        self.assertGreater(controls.timbre_saturation(self.sound([1, 2.3, 3.4]), 57)[k["inharmonicity"]],
                            base[k["inharmonicity"]] + 0.2)
-        self.assertGreater(controls.complexity(self.sound([1, 2, 3], decay=0.1), 57)[k["evolution"]],
+        self.assertGreater(controls.timbre_saturation(self.sound([1, 2, 3], decay=0.1), 57)[k["evolution"]],
                            base[k["evolution"]] + 0.03)
-        self.assertGreater(controls.complexity(self.sound([1, 2, 3], tremolo=0.6), 57)[k["texture"]],
+        self.assertGreater(controls.timbre_saturation(self.sound([1, 2, 3], tremolo=0.6), 57)[k["texture"]],
                            base[k["texture"]] + 0.2)
 
     def test_level_does_not_count(self):
         audio = self.sound([1, 2.3, 3], decay=0.2)
-        np.testing.assert_allclose(controls.complexity(audio * 0.1, 57), controls.complexity(audio, 57), rtol=1e-6)
-        self.assertTrue(np.isfinite(controls.complexity(np.zeros_like(audio), 57)).all())
+        np.testing.assert_allclose(controls.timbre_saturation(audio * 0.1, 57),
+                                   controls.timbre_saturation(audio, 57), rtol=1e-6)
+        self.assertTrue(np.isfinite(controls.timbre_saturation(np.zeros_like(audio), 57)).all())
 
 
 class Measurements(unittest.TestCase):
@@ -238,7 +239,7 @@ class EndToEnd(unittest.TestCase):
         for control in block["banks"]["C"]:             # one-sided, rising, inside the bounds
             self.assertEqual(control["range"], [0, 1])
             row = next(r for r in report["bank_c"] if r["name"] == control["name"] and not r["rejected"])
-            own = [step[controls.COMPLEXITY.index(control["name"])] for step in row["curve"]]
+            own = [step[controls.TIMBRE_SATURATION.index(control["name"])] for step in row["curve"]]
             self.assertTrue(all(b > a for a, b in zip(own, own[1:])))
             for direction in control["directions"]:
                 for delta, c in zip(direction, space.coords):
