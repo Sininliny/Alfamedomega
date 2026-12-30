@@ -497,8 +497,9 @@ TEST_CASE("Complexity X controls of an imported sound start silent and move a he
     const auto knobs = static_cast<int>(still.at("control_layers")[0].at("values").size());
     REQUIRE(knobs >= 1);
     still.erase("control_layers");
-    // One held note, one second at 48 kHz, with the first `turned` knobs all the way up.
-    const auto play = [](const juce::String& document, int turned)
+    // One held note, 1.6 seconds at 48 kHz, that begins after `rest` seconds with `turned` knobs all
+    // the way up.
+    const auto play = [](const juce::String& document, const std::vector<int>& turned, double rest = 0)
     {
         Processor processor;
         processor.prepareToPlay(48000, 480);
@@ -506,13 +507,18 @@ TEST_CASE("Complexity X controls of an imported sound start silent and move a he
         const bool loaded = processor.loadJSON(document, error);
         INFO(error.toStdString());
         REQUIRE(loaded);
-        for (int knob = 0; knob < turned; ++knob)
+        for (int knob : turned)
             processor.setParameterValue("x" + juce::String(knob), 1);
         juce::AudioBuffer<float> audio(2, 480);
         juce::MidiBuffer midi;
+        for (int block = 0; block < static_cast<int>(rest * 100); ++block)
+        {
+            audio.clear();
+            render(processor, audio, midi);
+        }
         midi.addEvent(juce::MidiMessage::noteOn(1, 60, .8f), 0);
         std::vector<float> samples;
-        for (int block = 0; block < 100; ++block)
+        for (int block = 0; block < 160; ++block)
         {
             audio.clear();
             render(processor, audio, midi);
@@ -521,14 +527,36 @@ TEST_CASE("Complexity X controls of an imported sound start silent and move a he
         CHECK(processor.failures.load() == 0);
         return samples;
     };
-    const auto original = play(juce::String(still.dump()), 0);
+    const auto original = play(juce::String(still.dump()), {});
     const auto power = [](const std::vector<float>& samples)
     {
         return std::inner_product(samples.begin(), samples.end(), samples.begin(), 0.);
     };
     REQUIRE(power(original) > 1e-3);
-    CHECK(play(text, 0) == original);
-    for (int turned : {1, knobs}) // all knobs together share oscillators; their depths stay in range
+    CHECK(play(text, {}) == original);
+    // Early change starts with the note; late change leaves its first 0.8 seconds alone. Both follow
+    // the note, wherever it begins.
+    REQUIRE(still.at("controls").at("banks").at("D")[0].at("name") == "early_change");
+    REQUIRE(still.at("controls").at("banks").at("D")[1].at("name") == "late_change");
+    for (double rest : {0., .37})
+    {
+        const auto plain = play(text, {}, rest), early = play(text, {0}, rest), late = play(text, {1}, rest);
+        const auto distance = [&](const std::vector<float>& moved, double from, double to)
+        {
+            double sum = 0;
+            for (auto i = static_cast<std::size_t>(from * 48000); i < static_cast<std::size_t>(to * 48000);
+                 ++i)
+                sum += (moved[i] - plain[i]) * (moved[i] - plain[i]);
+            return sum;
+        };
+        CHECK(distance(early, 0, .8) > .1 * power(plain));
+        CHECK(distance(late, 0, .79) == 0);
+        CHECK(distance(late, .8, 1.6) > .03 * power(plain));
+    }
+    std::vector<int> all(static_cast<std::size_t>(knobs));
+    std::iota(all.begin(), all.end(), 0);
+    for (const auto& turned :
+         {std::vector<int>{0}, all}) // all knobs together share oscillators; their depths stay in range
     {
         auto moved = play(text, turned);
         CHECK(power(moved) < 4 * power(original));

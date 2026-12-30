@@ -15,7 +15,8 @@ def partials(level):
 
 
 def measured(x):
-    return dict(zip(complexity.KINDS, complexity.measure(x, SR)))
+    out = dict(zip(complexity.KINDS, complexity.measure(x, SR)))
+    return dict(out, change_length=out["early_change"] + out["late_change"])
 
 
 class Indicators(unittest.TestCase):
@@ -47,6 +48,17 @@ class Indicators(unittest.TestCase):
         self.assertGreater(slow_cycle["change_length"], fast_cycle["change_length"] + 0.4)
         self.assertGreater(self.own_ways["change_length"], 3.0)        # never repeats in 4 s
 
+    def test_early_and_late_change_each_see_only_their_part_of_the_note(self):
+        first = measured(partials(lambda h: -0.6 * h * np.clip(T / complexity.EARLY, 0, 1)))
+        rest = measured(partials(lambda h: -0.4 * h * np.clip(T - complexity.EARLY, 0, 2)))
+        self.assertGreater(first["early_change"], 0.4)
+        self.assertLess(first["late_change"], 0.1)
+        self.assertLess(rest["early_change"], 0.1)
+        self.assertGreater(rest["late_change"], 0.8)
+        # Going back to where the early part has been is a change of the late part too.
+        back = measured(partials(lambda h: -0.6 * h * np.interp(T, [0, 0.8, 1.2, 3], [0, 1, 1, 0])))
+        self.assertGreater(back["late_change"], 0.8)
+
     def test_independence_and_turns_separate_one_movement_from_many(self):
         self.assertLess(self.sweep["independence"], 1.2)
         self.assertGreater(self.own_ways["independence"], 3)
@@ -62,7 +74,7 @@ class Indicators(unittest.TestCase):
     def test_level_and_silence(self):
         x = partials(lambda h: -0.4 * h * T / 4)
         np.testing.assert_allclose(complexity.measure(x * 0.05, SR), complexity.measure(x, SR), rtol=1e-6)
-        np.testing.assert_array_equal(complexity.measure(np.zeros(SR), SR), np.zeros(4))
+        np.testing.assert_array_equal(complexity.measure(np.zeros(SR), SR), np.zeros(len(complexity.KINDS)))
         self.assertTrue(np.isfinite(complexity.measure(np.zeros(100), SR)).all())
 
 

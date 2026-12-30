@@ -179,7 +179,7 @@ class Space:
         self.modulators = np.arange(len(self.coords), len(self.coords) + len(modulators))
         for m in modulators:
             self.coords.append({"tensor": "parameters", "index": m["index"], "min": 0.0, "max": 1.0, "value": 0.0,
-                                "log": False, "name": f"{m['group']} {m['hz']:g} Hz depth"})
+                                "log": False, "name": m["name"]})
         self.K = len(self.coords)
 
     def _u(self, c, v):
@@ -437,6 +437,8 @@ def calibrate(draws=6, notes=(48, 72), seed=20261206):
     for bank, values in ((TIMBRE, kinds), (COMPLEXITY, long)):
         low, high = np.percentile(np.array(values), (25, 75), axis=0)
         spreads[bank.key] = high - low
+    lengths = np.array(long)[:, :2].sum(1)    # early and late change share the unit of their sum
+    spreads[COMPLEXITY.key][:2] = np.subtract(*np.percentile(lengths, (75, 25)))
     return wf.Calibration.fit(np.array(samples), np.array(valid)), spreads
 
 
@@ -1087,20 +1089,29 @@ def searched_candidates(measurement, bank, spread, extra=(), moves=None):
 
 
 def modulator_candidates(measurement, spread):
-    """Bank D over the depths of the slow oscillators: each group, their sums, and what the search adds."""
+    """Bank D over the depths of the modulators.
+
+    Early and late change have a source of their own and turn nothing else, so neither knob
+    reaches into the other's part of the note. The other kinds choose among the oscillators:
+    each group, their sum, and what the search adds.
+    """
     space = measurement.space
     groups = {}
     for i in space.modulators:
         groups.setdefault(space.coords[i]["name"].split(" ")[0], np.zeros(space.K))[i] = 1.0
+    own = {name: groups.pop(name) for name in ("early", "late") if name in groups}
     names = list(groups)
     moves = {" + ".join(names[j] for j in range(len(names)) if mask >> j & 1):
              sum(groups[names[j]] for j in range(len(names)) if mask >> j & 1) for mask in range(1, 2 ** len(names))}
-    alone = [f * np.eye(space.K)[i] for i in space.modulators for f in (0.5, 1.0)]
+    alone = [f * np.eye(space.K)[i] for i in space.modulators for f in (0.5, 1.0)
+             if any(z[i] for z in groups.values())]
     out = searched_candidates(measurement, COMPLEXITY, spread, moves=alone + [f * z for z in moves.values()
                                                                               for f in (0.5, 1.0)])
+    out = [c for c in out if c["name"].split("_")[0] not in own]
     return out + [{"name": kind, "kind": k, "source": name, "z": {n: z for n in measurement.anchors},
                    "scale": {n: 1.0 for n in measurement.anchors}}
-                  for k, kind in enumerate(COMPLEXITY.kinds) for name, z in moves.items()]
+                  for k, kind in enumerate(COMPLEXITY.kinds)
+                  for name, z in ({kind: own[kind.split("_")[0]]} if kind.split("_")[0] in own else moves).items()]
 
 
 def bank_c_candidates(measurement, spread, others=()):
@@ -1188,6 +1199,7 @@ def _rises(measurement, chain, bank, spread, candidates):
     table = {key: results[job] for key, job in layout.items()}
     for ci, cand in enumerate(candidates):
         k = cand["kind"]
+        own = bank is COMPLEXITY and cand["source"] == bank.kinds[k]
         steady = _depths_only(measurement.space, cand["z"].values())
         cand["reach"], last, curve = 0.0, 0.0, [np.zeros(len(bank.kinds))]
         for c in RISING_GRID:
@@ -1199,15 +1211,23 @@ def _rises(measurement, chain, bank, spread, candidates):
             pitch = [abs(r["pitch"] - b["pitch"]) for r, b in zip(rows, base)
                      if r["pitch"] is not None and b["pitch"] is not None]
             # A complexity count may not have moved yet on the least sensitive notes: it must not fall.
-            up = rise[:, k] >= 0 if bank is COMPLEXITY and c < RISING_GRID[-1] else rise[:, k] > 0
-            if (rise[:, k].mean() <= last or np.mean(up) < CONSISTENCY or loud > LOUDNESS_LIMIT
+            up = rise[:, k] >= 0 if own or bank is COMPLEXITY and c < RISING_GRID[-1] else rise[:, k] > 0
+            if own:
+                # A source of its own: more depth moves further even where the length of change has filled
+                # its part of the note, or first cancels a movement the sound already has there.
+                if loud > LOUDNESS_LIMIT:
+                    break
+                longer = rise[:, k].mean() > 0 and np.mean(up) >= CONSISTENCY
+            elif (rise[:, k].mean() <= last or np.mean(up) < CONSISTENCY or loud > LOUDNESS_LIMIT
                     or (not steady and pitch and np.percentile(pitch, 90) > PITCH_LIMIT)):
                 break
-            last = float(rise[:, k].mean())
+            last = max(last, float(rise[:, k].mean()))
             curve.append(rise.mean(0))
+            if own and not longer:
+                continue
             cand["reach"], cand["loudness_db_p90"] = c, float(loud)
             cand["pitch_cents_p90"] = float(np.percentile(pitch, 90)) if pitch else None
-        cand["curve"] = np.array(curve)
+        cand["curve"] = np.array(curve[:1 + sum(c <= cand["reach"] for c in RISING_GRID)])
         cand["rise"] = cand["curve"][-1]
         if cand["reach"] > 0:
             cand["scale"] = {n: s * cand["reach"] for n, s in cand["scale"].items()}
@@ -1260,18 +1280,18 @@ def select_rising(bank, candidates):
 def _distinct(candidates, count, keep=6):
     """One different move per kind of complexity, each the one most characteristic of its kind.
 
-    A move's share of kind j is its rise over the largest any candidate reaches. A knob for
+    A move's share of kind j is its rise over the largest any candidate for j reaches. A knob for
     kind k needs at least 0.6 of that and scores share_k minus the mean share of the others;
     the assignment with the most knobs, then the highest total, wins.
     """
     if not candidates:
         return []
-    top = np.maximum(np.max([c["rise"] for c in candidates], axis=0), 1e-12)
+    top = np.array([max([c["rise"][k] for c in candidates if c["kind"] == k] + [RISING_MIN]) for k in range(count)])
     options = []
     for k in range(count):
         mine = []
         for cand in (c for c in candidates if c["kind"] == k):
-            share = np.clip(cand["rise"] / top, 0, None)
+            share = np.clip(cand["rise"] / top, 0, 1)
             cand["score"] = float(share[k] - np.delete(share, k).mean())
             if share[k] >= 0.6:
                 mine.append(cand)

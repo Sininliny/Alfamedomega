@@ -171,13 +171,13 @@ class Selection(unittest.TestCase):
             rise = np.array(rise, float)
             return {"kind": kind, "rise": rise, "curve": np.outer([0, 0.5, 1], rise), "effect": 5.0, "n_rel": 0.5,
                     "z": {60: np.array(z, float)}}
-        moves = {"slow": ([3, 1, 1, 0.5], [1, 0, 0]), "fast": ([1, 1, 1, 4], [0, 1, 0]),
-                 "both": ([4, 3, 2, 5], [1, 1, 0])}
+        moves = {"slow": ([0, 3, 1, 1, 0.5], [1, 0, 0]), "fast": ([0, 1, 1, 1, 4], [0, 1, 0]),
+                 "both": ([0, 4, 3, 2, 5], [1, 1, 0])}
         chosen = controls.select_rising(controls.COMPLEXITY, [
-            cand(k, rise, z) for k in range(4) for rise, z in moves.values()])
+            cand(k, rise, z) for k in range(1, 5) for rise, z in moves.values()])
         picked = {c["kind"]: c["z"][60].tolist() for c in chosen}
-        self.assertEqual(picked[0], [1, 0, 0])
-        self.assertEqual(picked[3], [0, 1, 0])
+        self.assertEqual(picked[1], [1, 0, 0])
+        self.assertEqual(picked[4], [0, 1, 0])
         self.assertEqual(len({tuple(z) for z in picked.values()}), len(picked))   # never the same move twice
 
     def test_one_sided_scale_uses_only_the_bound_ahead(self):

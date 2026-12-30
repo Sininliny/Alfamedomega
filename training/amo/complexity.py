@@ -11,8 +11,10 @@ follow, so every measure here comes from the path the timbre takes through time:
           state the note has already been in, and not just passing in a jump. A vibrato
           stops being new after half a cycle.
 
-change_length  seconds of the note during which new states keep appearing. Each new state
-               counts the time since the previous one, at most MAX_GAP.
+early_change   seconds, out of the first EARLY of the note, during which new states keep
+               appearing. Each new state counts the time since the previous one, at most MAX_GAP.
+late_change    the same for the rest of the note, on its own: a timbre the first part has
+               already passed through is new here once.
 states         how many distinguishable timbres the note passes through, beyond the first.
 independence   how many separate movements the path is made of: the effective rank of the
                path's covariance. A fade of the highs is 1, partials each going their own
@@ -29,11 +31,12 @@ import numpy as np
 from . import perceptual
 
 SCHEMA = "amo.complexity/1"
-KINDS = ("change_length", "states", "independence", "turns")
-UNITS = ("s", "timbres", "movements", "half turns")
+KINDS = ("early_change", "late_change", "states", "independence", "turns")
+UNITS = ("s", "s", "timbres", "movements", "half turns")
 WINDOW = 1024                # at 16 kHz: 64 ms
 DB = 0.3 * math.log(10) / 10               # |ds| for a 1 dB rms change of spectral shape
 EPSILONS_DB = (1.5, 2.0, 3.0, 4.0, 6.0)
+EARLY = 0.8                  # seconds: where the early part of a note ends
 MAX_GAP = 0.5                # seconds: a jump after a long rest counts this much
 LAG = 8                      # frames (two windows): neighbours that share no samples
 GATE = 1e-5                  # frames 50 dB under the loudest are silence
@@ -87,14 +90,16 @@ def new_states(s, jitter, eps):
 
 
 def measure(audio, sample_rate):
-    """[change_length, states, independence, turns] of one note."""
+    """The KINDS of one note."""
     s, jitter, step = trajectory(audio, sample_rate)
     if len(s) < 3:
         return np.zeros(len(KINDS))
-    length, count, turns = [], [], []
+    split = int(round(EARLY / step))         # and the last windows, where the sound breaks off, are no state
+    early, late, count, turns = [], [], [], []
     for eps in (e * DB for e in EPSILONS_DB):
         found = new_states(s, jitter, eps)
-        length.append(np.minimum(np.diff(found) * step, MAX_GAP).sum())
+        for part, length in ((s[:split], early), (s[split:-LAG], late)):
+            length.append(np.minimum(np.diff(new_states(part, jitter, eps)) * step, MAX_GAP).sum())
         count.append(len(found) - 1)
         moves = np.diff(s[found], axis=0)
         if len(moves) > 1:
@@ -113,4 +118,4 @@ def measure(audio, sample_rate):
     rank = total ** 2 / max((values ** 2).sum(), 1e-30)
     moved = max(total - jitter ** 2 / 2, 0)
     audible = moved / (moved + (EPSILONS_DB[0] * DB) ** 2)
-    return np.array([np.mean(length), np.mean(count), rank * audible, np.mean(turns)])
+    return np.array([np.mean(early), np.mean(late), np.mean(count), rank * audible, np.mean(turns)])
