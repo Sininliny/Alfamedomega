@@ -12,7 +12,9 @@
 #include <complex>
 #include <nlohmann/json.hpp>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -483,6 +485,87 @@ TEST_CASE("Indexed X host controls never implicitly populate the preference tens
     CHECK(changed.failures.load() == 0);
 }
 
+TEST_CASE("Complexity X controls of an imported sound start silent and move a held note",
+          "[tensor-host][product]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    // Written by wav_to_preset.py: slow oscillators at depth 0, turned up by X controls.
+    const auto text = juce::File(juce::String(ALFA_SOURCE_DIR))
+                          .getChildFile("src/tensor_plugin/tests/data/wav-import/sine_fm_complexity.amo.json")
+                          .loadFileAsString();
+    auto still = JSON::parse(text.toStdString());
+    const auto knobs = static_cast<int>(still.at("control_layers")[0].at("values").size());
+    REQUIRE(knobs >= 1);
+    still.erase("control_layers");
+    // One held note, 1.6 seconds at 48 kHz, that begins after `rest` seconds with `turned` knobs all
+    // the way up.
+    const auto play = [](const juce::String& document, const std::vector<int>& turned, double rest = 0)
+    {
+        Processor processor;
+        processor.prepareToPlay(48000, 480);
+        juce::String error;
+        const bool loaded = processor.loadJSON(document, error);
+        INFO(error.toStdString());
+        REQUIRE(loaded);
+        for (int knob : turned)
+            processor.setParameterValue("x" + juce::String(knob), 1);
+        juce::AudioBuffer<float> audio(2, 480);
+        juce::MidiBuffer midi;
+        for (int block = 0; block < static_cast<int>(rest * 100); ++block)
+        {
+            audio.clear();
+            render(processor, audio, midi);
+        }
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, .8f), 0);
+        std::vector<float> samples;
+        for (int block = 0; block < 160; ++block)
+        {
+            audio.clear();
+            render(processor, audio, midi);
+            samples.insert(samples.end(), audio.getReadPointer(0), audio.getReadPointer(0) + 480);
+        }
+        CHECK(processor.failures.load() == 0);
+        return samples;
+    };
+    const auto original = play(juce::String(still.dump()), {});
+    const auto power = [](const std::vector<float>& samples)
+    {
+        return std::inner_product(samples.begin(), samples.end(), samples.begin(), 0.);
+    };
+    REQUIRE(power(original) > 1e-3);
+    CHECK(play(text, {}) == original);
+    // Early change starts with the note; late change leaves its first 0.8 seconds alone. Both follow
+    // the note, wherever it begins.
+    REQUIRE(still.at("controls").at("banks").at("D")[0].at("name") == "early_change");
+    REQUIRE(still.at("controls").at("banks").at("D")[1].at("name") == "late_change");
+    for (double rest : {0., .37})
+    {
+        const auto plain = play(text, {}, rest), early = play(text, {0}, rest), late = play(text, {1}, rest);
+        const auto distance = [&](const std::vector<float>& moved, double from, double to)
+        {
+            double sum = 0;
+            for (auto i = static_cast<std::size_t>(from * 48000); i < static_cast<std::size_t>(to * 48000);
+                 ++i)
+                sum += (moved[i] - plain[i]) * (moved[i] - plain[i]);
+            return sum;
+        };
+        CHECK(distance(early, 0, .8) > .1 * power(plain));
+        CHECK(distance(late, 0, .79) == 0);
+        CHECK(distance(late, .8, 1.6) > .03 * power(plain));
+    }
+    std::vector<int> all(static_cast<std::size_t>(knobs));
+    std::iota(all.begin(), all.end(), 0);
+    for (const auto& turned :
+         {std::vector<int>{0}, all}) // all knobs together share oscillators; their depths stay in range
+    {
+        auto moved = play(text, turned);
+        CHECK(power(moved) < 4 * power(original));
+        for (std::size_t i = 0; i < moved.size(); ++i)
+            moved[i] -= original[i];
+        CHECK(power(moved) > .01 * power(original));
+    }
+}
+
 TEST_CASE("Wave feature knobs drive the linear fallback matrix of a sound without a compiler model",
           "[tensor-host][product]")
 {
@@ -803,7 +886,8 @@ TEST_CASE("Play shows mapped wave knobs and Debug keeps all eight host controls"
     processor.prepareToPlay(48000, 128);
     const auto find = [](juce::Component& root, const juce::String& id)
     {
-        std::function<juce::Component*(juce::Component&)> search = [&](juce::Component& parent) -> juce::Component*
+        std::function<juce::Component*(juce::Component&)> search =
+            [&](juce::Component& parent) -> juce::Component*
         {
             for (auto* child : parent.getChildren())
             {
@@ -861,8 +945,8 @@ TEST_CASE("Play shows mapped wave knobs and Debug keeps all eight host controls"
         CHECK(processor.programRevision.load() == revision);
         for (int i = 0; i < 8; ++i)
         {
-            auto* knob = dynamic_cast<alfa::tensorhost::ParameterKnob*>(
-                find(*console, "wave.wf" + juce::String(i)));
+            auto* knob =
+                dynamic_cast<alfa::tensorhost::ParameterKnob*>(find(*console, "wave.wf" + juce::String(i)));
             REQUIRE(knob != nullptr);
             CHECK(shown(knob));
             CHECK(knob->control().getMinimum() == Catch::Approx(-1));

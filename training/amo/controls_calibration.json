@@ -835,5 +835,18 @@
    -3.000863803604409,
    -2.9121738337462504
   ]
- ]
+ ],
+ "timbre_saturation_spread": {
+  "density": 2.20094,
+  "inharmonicity": 0.157823,
+  "evolution": 0.066363,
+  "texture": 0.089043
+ },
+ "complexity_spread": {
+  "early_change": 0.2276,
+  "late_change": 0.2276,
+  "states": 0.8,
+  "independence": 0.133791,
+  "turns": 0.183408
+ }
 }
