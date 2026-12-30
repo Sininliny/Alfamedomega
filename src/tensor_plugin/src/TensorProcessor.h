@@ -1,4 +1,5 @@
 #pragma once
+#include "MeasuredControls.h"
 #include "TensorExecution.h"
 #include "alfa/tensor/Model.h"
 #include "alfa/tensor/Runtime.h"
@@ -48,6 +49,8 @@ public:
     bool loadJSON(const juce::String&, juce::String& error);
     bool editConfigurationJSON(const juce::String&, juce::String& error);
     bool loadPresetJSON(const juce::String&, juce::String& error);
+    // Host parameter of a measured knob: nv0-nv7 (novelty), ts0-ts3 (timbre saturation).
+    static juce::String measuredId(size_t knob);
     bool setTier(const juce::String&, juce::String& error);
     int scalarBytes() const noexcept { return scalarBytes_.load(); }
     juce::AudioProcessorValueTreeState& parameters() noexcept { return parameters_; }
@@ -140,6 +143,7 @@ private:
     std::atomic<float>* mix_ = nullptr;
     std::atomic<float>* bypass_ = nullptr;
     std::array<std::atomic<float>*, 8> waveFeatureParameters_{};
+    std::array<std::atomic<float>*, measuredKnobs> measuredParameters_{};
     size_t waveformWrite_ = 0;
     class ConfigurationEdit;
     bool loadJSONImpl(const juce::String&, juce::String& error, bool preserveState);

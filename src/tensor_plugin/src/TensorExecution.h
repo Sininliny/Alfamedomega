@@ -38,6 +38,10 @@ public:
     // Eight wave feature knobs in [-1, 1]. Stored for the linear fallback matrix, which the next
     // updateControls applies; a compiler model reads them from Inputs::waveFeature instead.
     virtual bool updateWaveFeatures(std::span<const float>) noexcept = 0;
+    // Bank A and Bank C knobs of the measured `controls` block (MeasuredControls.h), applied by the next
+    // updateControls. A voice's directions follow the note it plays; a new note is applied at once.
+    virtual bool updateMeasuredControls(std::span<const float>) noexcept = 0;
+    virtual bool updateVoiceNote(size_t voice, float note) noexcept = 0;
     virtual TickResult tick(const alfa::tensor::Inputs&, double& modelMilliseconds) noexcept = 0;
     virtual float mixedOutput(int channel) const noexcept = 0;
     virtual void reset() noexcept = 0;

@@ -30,6 +30,17 @@ juce::String Processor::document() const
             for (size_t i = 0; i < std::min(size_t{8}, values.size()); ++i)
                 values[i] = xControls[i].load();
         }
+        // Where the novelty and saturation knobs stand is part of the sound, like the X values above.
+        if (data.contains("controls") && data["controls"].is_object())
+        {
+            data["controls"].erase("positions");
+            nlohmann::json positions;
+            for (size_t i = 0; i < measuredParameters_.size(); ++i)
+                if (const auto value = measuredParameters_[i]->load(); value != 0.0f)
+                    positions[measuredId(i).toStdString()] = value;
+            if (!positions.empty())
+                data["controls"]["positions"] = std::move(positions);
+        }
         return data.dump(2);
     }
     catch (const std::exception&)
@@ -64,9 +75,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout hostParameters()
             juce::ParameterID{"wf" + juce::String(static_cast<int>(i)), 1},
             juce::String("Wave ") + waveFeatureNames[i], juce::NormalisableRange<float>{-1.0f, 1.0f, 0.0f},
             0.0f));
+    // Knobs of the sound's measured `controls` block. What a novelty knob moves differs per sound; the
+    // four kinds of timbre saturation are the same everywhere. 0 is the loaded sound.
+    for (size_t i = 0; i < noveltyKnobs; ++i)
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{Processor::measuredId(i), 1},
+            "Novelty " + juce::String(static_cast<int>(i) + 1),
+            juce::NormalisableRange<float>{-1.0f, 1.0f, 0.0f}, 0.0f));
+    for (size_t i = 0; i < saturationKinds.size(); ++i)
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{Processor::measuredId(noveltyKnobs + i), 1},
+            juce::String("Saturation ") + saturationKinds[i],
+            juce::NormalisableRange<float>{0.0f, 1.0f, 0.0f}, 0.0f));
     return layout;
 }
 } // namespace
+
+juce::String Processor::measuredId(size_t knob)
+{
+    return knob < noveltyKnobs ? "nv" + juce::String(static_cast<int>(knob))
+                               : "ts" + juce::String(static_cast<int>(knob - noveltyKnobs));
+}
 
 Processor::Processor()
     : AudioProcessor(BusesProperties()
@@ -79,7 +108,10 @@ Processor::Processor()
     mix_ = parameters_.getRawParameterValue("mix");
     bypass_ = parameters_.getRawParameterValue("bypass");
     for (int i = 0; i < 8; ++i)
-        waveFeatureParameters_[static_cast<size_t>(i)] = parameters_.getRawParameterValue("wf" + juce::String(i));
+        waveFeatureParameters_[static_cast<size_t>(i)] =
+            parameters_.getRawParameterValue("wf" + juce::String(i));
+    for (size_t i = 0; i < measuredParameters_.size(); ++i)
+        measuredParameters_[i] = parameters_.getRawParameterValue(measuredId(i));
     for (const auto* id : {"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "mode"})
         parameters_.addParameterListener(id, this);
     uiSettings_.setProperty("theme", "Graphite", nullptr);
@@ -514,6 +546,8 @@ bool Processor::indexedEvent(const juce::MidiMessage& message) noexcept
     note[7] = static_cast<float>(static_cast<double>(clock_) / rate_);
     note[8] = static_cast<float>(channel + 1);
     note[9] = static_cast<float>(message.getNoteNumber());
+    if (!active_->execution->updateVoiceNote(row, note[9]))
+        failures.fetch_add(1, std::memory_order_relaxed);
     context_[4] = note[7] - context_[5];
     context_[5] = note[7];
     context_[2] = note[9];
@@ -559,6 +593,9 @@ void Processor::processBlockImpl(juce::AudioBuffer<float>& buffer, juce::MidiBuf
             scalarBytes_.store(static_cast<int>(alfa::tensor::scalarBytes(program->execution->scalarType())));
             if (!performanceCompatible)
                 clearPerformance();
+            for (size_t row = 0; row < active_->voiceCapacity; ++row)
+                if (voiceUsed_[row])
+                    active_->execution->updateVoiceNote(row, notes_[row * 10 + 9]);
         }
     }
     if (panic_.exchange(false))
@@ -570,7 +607,11 @@ void Processor::processBlockImpl(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         controls[i] = xControls[i].load();
     for (size_t i = 0; i < waveFeatures_.size(); ++i)
         waveFeatures_[i] = waveFeatureParameters_[i]->load();
+    std::array<float, measuredKnobs> measured;
+    for (size_t i = 0; i < measured.size(); ++i)
+        measured[i] = measuredParameters_[i]->load();
     if (active_ && (!active_->execution->updateWaveFeatures(waveFeatures_) ||
+                    !active_->execution->updateMeasuredControls(measured) ||
                     !active_->execution->updateControls(controls)))
         failures.fetch_add(1, std::memory_order_relaxed);
     mergedMidi_.clear();
@@ -800,6 +841,16 @@ bool Processor::loadJSON(const juce::String& text, juce::String& error)
     if (!loadJSONImpl(text, error, false))
         return false;
     forgetUnrestoredSession();
+    // The measured knobs mean something else in every sound: they go where this one was saved, else to 0.
+    const auto data = nlohmann::json::parse(text.toStdString());
+    const auto positions =
+        data.value("controls", nlohmann::json::object()).value("positions", nlohmann::json::object());
+    for (size_t i = 0; i < measuredKnobs; ++i)
+    {
+        const auto id = measuredId(i).toStdString();
+        const auto known = positions.contains(id) && positions.at(id).is_number();
+        setParameterValue(id, known ? positions.at(id).get<float>() : 0.0f);
+    }
     return true;
 }
 bool Processor::editConfigurationJSON(const juce::String& text, juce::String& error)
@@ -997,7 +1048,11 @@ bool Processor::restoreState(const void* bytes, int length, juce::String& error)
                 throw std::invalid_argument("malformed host parameters");
             // Rebuild from the current layout: parameters this build does not know are skipped,
             // parameters the session lacks keep their current value.
+            // The measured knobs are the exception: what they turn belongs to the sound they were set for.
             restoredParameters = parameters_.copyState().createCopy();
+            for (size_t i = 0; i < measuredKnobs; ++i)
+                if (auto knob = restoredParameters.getChildWithProperty("id", measuredId(i)); knob.isValid())
+                    knob.setProperty("value", 0.0, nullptr);
             for (const auto& child : saved)
             {
                 const auto id = child.getProperty("id").toString();

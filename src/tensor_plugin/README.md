@@ -21,6 +21,12 @@ roughness, motion, width) move the sound along measured descriptors through a
 compiler model's `wave_feature` input or the program's linear `wave_features`
 fallback. The `user_preference` input stays at zero (the preference faders were
 removed on 2026-12-05). See `training/METHOD.md`, "Wave feature knobs".
+Novelty knobs (`nv0`-`nv7`, -1 to 1) and timbre saturation knobs (`ts0`-`ts3`:
+density, inharmonicity, evolution, texture, 0 to 1) turn the sound along the
+directions its `controls` block measured, over parameters, routing and
+modulation. Each voice interpolates between the measured notes around its own
+note; at 0 nothing is written. Positions are saved as `controls.positions`.
+A knob the sound has no direction for does nothing and is hidden on Play.
 Pagination and host port count do not limit internal tensor dimensions.
 
 ## Editor

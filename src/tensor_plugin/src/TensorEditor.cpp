@@ -1367,9 +1367,8 @@ void Editor::chooseView(int index)
     scope_.setVisible(hasScope());
     space_.setVisible(view_ == analysisView || (view_ == playView && space_.projection().valid));
     heading_.setVisible(view_ == analysisView);
-    shape_.showFeatures(waveMask_, view_ == analysisView);
-    shape_.setVisible(view_ == analysisView ||
-                      (view_ == playView && std::count(waveMask_.begin(), waveMask_.end(), true) > 0));
+    shape_.showFeatures(waveMask_, WaveControls::measuredIn(sound_), view_ == analysisView);
+    shape_.setVisible(view_ == analysisView || (view_ == playView && shape_.hasKnobs()));
     for (auto& element : elements_)
         element->setVisible(view_ == analysisView);
     for (auto* c : std::initializer_list<juce::Component*>{&layerSelect_, &influence_, &layerState_,
@@ -1395,6 +1394,7 @@ void Editor::chooseView(int index)
          std::initializer_list<juce::Component*>{&document_, &inspection_, &tensorValues_, &tensorSelect_,
                                                  &apply_, &exportJSON_, &importModel_, &compose_})
         c->setVisible(view_ == tensorView && expertOpen_);
+    showDocument();
     for (auto* c : std::initializer_list<juce::Component*>{
              &theme_, &refresh_, &folder_, &exportTheme_, &importTheme_, &accent_, &gesture_, &showKeyboard_})
         c->setVisible(view_ == settingsView);
@@ -1558,13 +1558,22 @@ void Editor::recallSnapshot(int index)
     refreshSound();
     showStatus("Snapshot " + juce::String(index == 0 ? "A" : "B"));
 }
+void Editor::showDocument()
+{
+    // The text box takes seconds to lay out a long document, so it is filled only once someone can read it.
+    if (!documentStale_ || view_ != tensorView || !expertOpen_)
+        return;
+    document_.setText(js(sound_.dump(2)), false);
+    documentStale_ = false;
+}
 void Editor::refreshSound()
 {
     try
     {
         sound_ = nlohmann::json::parse(processor_.document().toStdString());
         updateShapeVisibility();
-        document_.setText(js(sound_.dump(2)), false);
+        documentStale_ = true;
+        showDocument();
         precision_.setText(processor_.scalarBytes() == 8 ? "Uniform DSP precision: float64"
                                                          : "Uniform DSP precision: float32",
                            juce::dontSendNotification);
