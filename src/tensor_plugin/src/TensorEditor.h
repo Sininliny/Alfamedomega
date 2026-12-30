@@ -109,8 +109,8 @@ private:
     bool telemetryFresh() const;
     int view_ = 0, selectedPrimitive_ = 0, highLayer_ = 0, highPage_ = 0, selectedSnapshot_ = 0, rawPage_ = 0;
     int focusedControl_ = 0, matrixSource_ = 0, matrixDestination_ = 0;
-    bool refreshing_ = false, routeFormOpen_ = false, expertOpen_ = false, indexOrder_ = false,
-         ranked_ = false;
+    bool documentStale_ = true, refreshing_ = false, routeFormOpen_ = false, expertOpen_ = false,
+         indexOrder_ = false, ranked_ = false;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> settingsLabels_;
     struct Card
     {
@@ -151,6 +151,7 @@ private:
     void savePreset();
     void openPreset();
     void refreshSound();
+    void showDocument();
     void rebuildParameters();
     void rebuildRoutes();
     void rebuildLayers();

@@ -1,5 +1,6 @@
 #include "TensorExecution.h"
 
+#include "MeasuredControls.h"
 #include "alfa/tensor/Compiler.h"
 #include "alfa/tensor/Model.h"
 #include "alfa/tensor/Schema.h"
@@ -97,7 +98,8 @@ class Execution final : public TensorExecution
     };
     RuntimeT<Scalar> runtime_;
     ConfigurationT<Scalar> controls_;
-    std::vector<Scalar> mapped_, highest_;
+    std::vector<Scalar> mapped_, mappedRouting_, mappedModulation_, highest_;
+    MeasuredControls<Scalar> measured_;
     std::array<std::vector<Scalar>, 4> initialControls_;
     std::vector<Layer> layers_;
     // Linear wave feature fallback (amo.wave-features/1): parameter x knob matrix applied when no
@@ -290,6 +292,12 @@ public:
                         if (index < parameters && std::isfinite(low) && std::isfinite(high) && low <= high)
                             waveBounds_[index] = {static_cast<Scalar>(low), static_cast<Scalar>(high)};
                     }
+            }
+            if (data.contains("controls"))
+            {
+                measured_.prepare(data.at("controls"), voiceCapacity);
+                mappedRouting_ = controls_.routing.values;
+                mappedModulation_ = controls_.modulation.values;
             }
             if (data.contains("latentSound"))
             {
@@ -510,16 +518,33 @@ public:
         }
         return true;
     }
+    bool updateMeasuredControls(std::span<const float> values) noexcept override
+    {
+        return measured_.setKnobs(values);
+    }
+    bool updateVoiceNote(size_t voice, float note) noexcept override
+    {
+        measured_.setNote(voice, static_cast<double>(note));
+        return !measured_.moves() || mapControls();
+    }
     bool mapControls() noexcept
     {
         const bool waveFallback = !waveMatrix_.empty() && !modelReadsWave_;
-        if (layers_.empty() && !waveFallback)
+        if (layers_.empty() && !waveFallback && !measured_.present())
             return true;
         for (auto& layer : layers_)
             std::copy(layer.base.begin(), layer.base.end(), layer.values.begin());
         if (!layers_.empty())
             std::copy(highest_.begin(), highest_.end(), layers_[0].values.begin());
         std::copy(controls_.parameters.values.begin(), controls_.parameters.values.end(), mapped_.begin());
+        if (measured_.present())
+        {
+            std::copy(controls_.routing.values.begin(), controls_.routing.values.end(),
+                      mappedRouting_.begin());
+            std::copy(controls_.modulation.values.begin(), controls_.modulation.values.end(),
+                      mappedModulation_.begin());
+            measured_.apply({mapped_, mappedRouting_, mappedModulation_});
+        }
         for (size_t i = 0; i < layers_.size(); ++i)
         {
             auto& layer = layers_[i];
@@ -546,8 +571,13 @@ public:
                 mapped_[i] = controls_.parameters.values[i];
         auto parameters = view(controls_.parameters);
         parameters.values = mapped_;
-        return runtime_.updateTensors(view(controls_.activation), parameters, view(controls_.routing),
-                                      view(controls_.modulation));
+        auto routing = view(controls_.routing), modulation = view(controls_.modulation);
+        if (measured_.present())
+        {
+            routing.values = mappedRouting_;
+            modulation.values = mappedModulation_;
+        }
+        return runtime_.updateTensors(view(controls_.activation), parameters, routing, modulation);
     }
     TickResult tick(const Inputs& native, double& modelMilliseconds) noexcept override
     {
@@ -667,6 +697,7 @@ public:
             return false;
         if (!runtime_.takeStateFrom(previous->runtime_))
             return false;
+        measured_.adoptNotes(previous->measured_);
         for (size_t i = 0; i < scopedModels_.size(); ++i)
             scopedModels_[i].model.takeStateFrom(previous->scopedModels_[i].model);
         return !model_ || model_->takeStateFrom(*previous->model_);

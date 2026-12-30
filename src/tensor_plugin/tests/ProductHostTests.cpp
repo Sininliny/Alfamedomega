@@ -566,6 +566,225 @@ TEST_CASE("Complexity X controls of an imported sound start silent and move a he
     }
 }
 
+namespace
+{
+JSON importedSound()
+{
+    return JSON::parse(
+        juce::File(juce::String(ALFA_SOURCE_DIR))
+            .getChildFile("src/tensor_plugin/tests/data/wav-import/sine_fm_complexity.amo.json")
+            .loadFileAsString()
+            .toStdString());
+}
+
+// The sound with one record of a measured bank written into its tensors by hand, `amount` of the way,
+// each voice along the direction of its own note.
+JSON turnedByHand(JSON sound, const char* bank, size_t record, double amount, const std::vector<int>& notes)
+{
+    const auto controls = sound.at("controls");
+    sound.erase("controls");
+    const auto& directions = controls.at("banks").at(bank).at(record).at("directions");
+    const auto anchors = controls.at("anchors").get<std::vector<double>>();
+    for (size_t voice = 0; voice < notes.size(); ++voice)
+    {
+        size_t from = 0;
+        while (from + 2 < anchors.size() && anchors[from + 1] <= notes[voice])
+            ++from;
+        const auto blend =
+            std::clamp((notes[voice] - anchors[from]) / (anchors[from + 1] - anchors[from]), 0., 1.);
+        for (size_t i = 0; i < controls.at("coordinates").size(); ++i)
+        {
+            const auto& c = controls["coordinates"][i];
+            const auto move = amount * ((1 - blend) * directions[from][i].get<double>() +
+                                        blend * directions[from + 1][i].get<double>());
+            if (move == 0)
+                continue;
+            const auto tensor = c.at("tensor").get<std::string>();
+            auto& value =
+                sound["tensors"][tensor]["values"]
+                     [voice * controls["voice_stride"][tensor].get<size_t>() + c["index"].get<size_t>()];
+            const auto x = value.get<double>();
+            value = std::clamp(c["log"].get<bool>() ? x * std::exp(move) : x + move,
+                               std::min(x, c["min"].get<double>()), std::max(x, c["max"].get<double>()));
+        }
+    }
+    return sound;
+}
+
+// Half a second of `notes`, struck 100 samples into a block.
+std::vector<float> chord(Processor& processor, const std::vector<int>& notes)
+{
+    juce::AudioBuffer<float> audio(2, 480);
+    juce::MidiBuffer midi;
+    for (int note : notes)
+        midi.addEvent(juce::MidiMessage::noteOn(1, note, .8f), 100);
+    std::vector<float> samples;
+    for (int block = 0; block < 50; ++block)
+    {
+        audio.clear();
+        render(processor, audio, midi);
+        samples.insert(samples.end(), audio.getReadPointer(0), audio.getReadPointer(0) + 480);
+    }
+    CHECK(processor.failures.load() == 0);
+    return samples;
+}
+
+double furthest(const std::vector<float>& a, const std::vector<float>& b)
+{
+    double result = 0;
+    for (size_t i = 0; i < a.size(); ++i)
+        result = std::max(result, std::abs(static_cast<double>(a[i]) - static_cast<double>(b[i])));
+    return result;
+}
+} // namespace
+
+TEST_CASE("Novelty and saturation knobs turn every voice along the directions measured for its note",
+          "[tensor-host][product]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const auto sound = importedSound();
+    // Bank A is numbered; Bank C answers by kind.
+    REQUIRE(sound.at("controls").at("banks").at("A").size() >= 1);
+    REQUIRE(sound.at("controls").at("banks").at("C").at(0).at("name") == "texture");
+    const auto play = [](const JSON& document, const std::vector<int>& notes, const juce::String& knob = {},
+                         float value = 0)
+    {
+        Processor processor;
+        processor.prepareToPlay(48000, 480);
+        juce::String error;
+        REQUIRE(processor.loadJSON(juce::String(document.dump()), error));
+        if (knob.isNotEmpty())
+            processor.setParameterValue(knob, value);
+        return chord(processor, notes);
+    };
+    auto plain = sound;
+    plain.erase("controls");
+    // On a measured note, between two, beyond the last, and two voices with different notes.
+    for (const auto& notes : {std::vector<int>{60}, {66}, {91}, {41, 72}})
+    {
+        const auto original = play(plain, notes);
+        CHECK(play(sound, notes) == original);
+        const auto novel = play(sound, notes, "nv0", 1);
+        CHECK(furthest(novel, original) > .001);
+        CHECK(furthest(novel, play(turnedByHand(sound, "A", 0, 1, notes), notes)) < 1e-5);
+        CHECK(furthest(play(sound, notes, "nv0", -.5f),
+                       play(turnedByHand(sound, "A", 0, -.5, notes), notes)) < 1e-5);
+        CHECK(furthest(play(sound, notes, "ts3", .7f), play(turnedByHand(sound, "C", 0, .7, notes), notes)) <
+              1e-5);
+        CHECK(play(sound, notes, "ts0", 1) == original); // this sound has no density knob
+    }
+}
+
+TEST_CASE("Measured knobs stay with their sound", "[tensor-host][product]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const auto text = juce::String(importedSound().dump());
+    const auto value = [](Processor& p, const char* id)
+    {
+        return p.parameters().getRawParameterValue(id)->load();
+    };
+    Processor processor;
+    processor.prepareToPlay(48000, 480);
+    juce::String error;
+    REQUIRE(processor.loadJSON(text, error));
+    processor.setParameterValue("nv0", -.5f);
+    processor.setParameterValue("ts3", .25f);
+    const auto saved = processor.document();
+    juce::MemoryBlock session;
+    processor.getStateInformation(session);
+    // A change of sample rate and a panic keep them; another sound starts at its own zero.
+    processor.prepareToPlay(44100, 480);
+    processor.requestPanic();
+    CHECK(value(processor, "nv0") == Catch::Approx(-.5));
+    REQUIRE(processor.loadJSON(juce::String(sineFixture().dump()), error));
+    CHECK(value(processor, "nv0") == 0);
+    CHECK(value(processor, "ts3") == 0);
+    // A saved sound and a saved session bring them back.
+    REQUIRE(processor.loadJSON(saved, error));
+    CHECK(value(processor, "nv0") == Catch::Approx(-.5));
+    CHECK(value(processor, "ts3") == Catch::Approx(.25));
+    Processor reopened;
+    reopened.setParameterValue("nv5", 1);
+    reopened.setStateInformation(session.getData(), static_cast<int>(session.getSize()));
+    CHECK(value(reopened, "nv0") == Catch::Approx(-.5));
+    CHECK(value(reopened, "ts3") == Catch::Approx(.25));
+    CHECK(value(reopened, "nv5") == 0);
+    // Every knob at its ends together still plays (render() requires finite samples).
+    for (float end : {-1.f, 1.f})
+    {
+        for (int i = 0; i < 8; ++i)
+            processor.setParameterValue("nv" + juce::String(i), end);
+        for (int i = 0; i < 4; ++i)
+            processor.setParameterValue("ts" + juce::String(i), 1);
+        chord(processor, {30, 60, 100});
+    }
+    // An edit while a note is held keeps the note's own direction.
+    REQUIRE(processor.editTensorParameter(8, .5, error));
+    chord(processor, {});
+    const auto refuses = [&](auto&& change)
+    {
+        auto wrong = importedSound();
+        change(wrong["controls"]);
+        CHECK_FALSE(processor.loadJSON(juce::String(wrong.dump()), error));
+        CHECK(error.isNotEmpty());
+    };
+    refuses([](JSON& c) { c["schema"] = "amo.controls/2"; });
+    refuses([](JSON& c) { c["voices"] = 7; });
+    refuses([](JSON& c) { c["coordinates"][0]["index"] = 100000; });
+    refuses([](JSON& c) { c["coordinates"][0]["tensor"] = "state"; });
+    refuses([](JSON& c) { c["anchors"][1] = c["anchors"][0]; });
+    refuses([](JSON& c) { c["banks"]["A"][0]["directions"].erase(0); });
+    refuses([](JSON& c) { c["banks"]["C"][0]["directions"][2].push_back(0.); });
+}
+
+TEST_CASE("The shape row shows the measured banks of a sound", "[tensor-host][product][ui-loop]")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    Processor processor;
+    processor.prepareToPlay(48000, 256);
+    juce::String error;
+    REQUIRE(processor.loadJSON(juce::String(importedSound().dump()), error));
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    auto* console = dynamic_cast<alfa::tensorhost::Editor*>(editor.get());
+    REQUIRE(console != nullptr);
+    console->snapshotView(0);
+    alfa::tensorhost::WaveControls* row = nullptr;
+    for (auto* child : console->getChildren())
+        if (auto* found = dynamic_cast<alfa::tensorhost::WaveControls*>(child))
+            row = found;
+    REQUIRE(row != nullptr);
+    CHECK(row->isVisible());
+    const auto visible = [&](const char* id)
+    {
+        return row->findChildWithID(id)->isVisible();
+    };
+    const auto choose = [&](int bank)
+    {
+        auto* button = dynamic_cast<juce::Button*>(row->findChildWithID("wave.bank" + juce::String(bank)));
+        REQUIRE(button != nullptr);
+        CHECK(button->isVisible());
+        button->setToggleState(true, juce::sendNotificationSync);
+    };
+    choose(1);
+    CHECK(visible("wave.nv0"));
+    CHECK_FALSE(visible("wave.nv1"));
+    CHECK_FALSE(visible("wave.wf1"));
+    auto* knob = dynamic_cast<alfa::tensorhost::ParameterKnob*>(row->findChildWithID("wave.nv0"));
+    CHECK(knob->title().getText() == "FM depth");
+    knob->control().setValue(.5, juce::sendNotificationSync);
+    choose(2);
+    CHECK(visible("wave.ts3"));
+    CHECK_FALSE(visible("wave.ts0"));
+    CHECK_FALSE(visible("wave.nv0"));
+    CHECK(processor.parameters().getRawParameterValue("nv0")->load() == Catch::Approx(.5));
+    using alfa::tensorhost::WaveControls;
+    CHECK(WaveControls::shortName("envelope to partial-1-amplitude + -envelope to partial-3-amplitude") ==
+          "Partial 2 level +");
+    CHECK(WaveControls::shortName("mode-0-frequency ratio") == "Mode 1 pitch");
+    CHECK(WaveControls::shortName("mode-2 T60 (modal_rotation.v1)") == "Mode 3 T60");
+    CHECK(WaveControls::shortName("cutoff Hz (biquad_lowpass)") == "Cutoff");
+}
+
 TEST_CASE("Wave feature knobs drive the linear fallback matrix of a sound without a compiler model",
           "[tensor-host][product]")
 {
@@ -864,10 +1083,12 @@ TEST_CASE("Tensor view shows the matrix and capacity first and opens expert tool
     REQUIRE(expert != nullptr);
     CHECK(capacity->isVisible());
     CHECK_FALSE(json->isVisible());
+    CHECK(json->getText().isEmpty());
     const auto revision = processor.programRevision.load();
     expert->triggerClick();
     juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
     CHECK(json->isVisible());
+    CHECK(JSON::parse(json->getText().toStdString()) == JSON::parse(processor.document().toStdString()));
     CHECK_FALSE(capacity->isVisible());
     CHECK(processor.programRevision.load() == revision);
     juce::String source;

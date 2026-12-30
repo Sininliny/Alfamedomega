@@ -156,7 +156,12 @@ bool SoundLibraryPanel::inspect(const Entry& entry, juce::String& document, juce
         for (const auto& [name, tensor] : data.at("tensors").items())
             summary += juce::String(name) + ": axes " + juce::String(tensor.at("axes").dump()) + " shape " +
                        juce::String(tensor.at("shape").dump()) + "\n";
-        summary += "\nFull configuration JSON:\n" + juce::String(data.dump(2));
+        // Laying out a long text takes seconds, so the preview stops early.
+        constexpr int previewed = 40000;
+        const auto json = juce::String(data.dump(2));
+        summary += "\nFull configuration JSON:\n" + json.substring(0, previewed);
+        if (json.length() > previewed)
+            summary += "\n... shortened; load the sound to see all of it";
         preview_.setText(summary, false);
         error.clear();
         return true;
